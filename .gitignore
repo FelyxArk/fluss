@@ -1,0 +1,8 @@
+# Só no PC de quem desenvolve
+.debug
+.claude/
+_local/
+dist/
+node_modules/
+*.tmp
+Adobe Premiere Pro Auto-Save/

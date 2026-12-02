@@ -1,0 +1,84 @@
+{
+  "matchName": "AE.ADBE Motion",
+  "displayName": "Motion",
+  "objectCount": 13,
+  "params": [
+    {
+      "id": 1,
+      "name": "Position",
+      "kind": "point",
+      "controlType": 6,
+      "startValue": "0.5:0.5"
+    },
+    {
+      "id": 2,
+      "name": "Scale",
+      "kind": "scalar",
+      "controlType": 2,
+      "startValue": "150."
+    },
+    {
+      "id": 3,
+      "name": "Scale Width",
+      "kind": "scalar",
+      "controlType": 2,
+      "startValue": "100."
+    },
+    {
+      "id": 4,
+      "name": "",
+      "kind": "scalar",
+      "controlType": 4,
+      "startValue": "false"
+    },
+    {
+      "id": 5,
+      "name": "Rotation",
+      "kind": "scalar",
+      "controlType": 3,
+      "startValue": "0."
+    },
+    {
+      "id": 6,
+      "name": "Anchor Point",
+      "kind": "point",
+      "controlType": 6,
+      "startValue": "0.5:0.5"
+    },
+    {
+      "id": 7,
+      "name": "Anti-flicker Filter",
+      "kind": "scalar",
+      "controlType": 8,
+      "startValue": "0."
+    },
+    {
+      "id": 8,
+      "name": "Crop Left",
+      "kind": "scalar",
+      "controlType": 2,
+      "startValue": "0."
+    },
+    {
+      "id": 9,
+      "name": "Crop Top",
+      "kind": "scalar",
+      "controlType": 2,
+      "startValue": "0."
+    },
+    {
+      "id": 10,
+      "name": "Crop Right",
+      "kind": "scalar",
+      "controlType": 2,
+      "startValue": "0."
+    },
+    {
+      "id": 11,
+      "name": "Crop Bottom",
+      "kind": "scalar",
+      "controlType": 2,
+      "startValue": "0."
+    }
+  ]
+}

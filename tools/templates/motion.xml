@@ -1,0 +1,223 @@
+	<FilterPreset ObjectID="{{ID0}}" ClassID="ee52a7d2-069e-47f7-aa30-e3e3286b65a3" Version="3">
+		<Component ObjectRef="{{ID1}}"/>
+		<MediaType>228cda18-3625-4d2d-951e-348879e4ed93</MediaType>
+		<Node Version="1">
+		</Node>
+		<Description>{{DESC}}</Description>
+		<Type>{{TYPE}}</Type>
+		<FilterMatchName>AE.ADBE Motion</FilterMatchName>
+		<AnchorInPoint>{{ANCHOR_IN}}</AnchorInPoint>
+		<AnchorOutPoint>{{ANCHOR_OUT}}</AnchorOutPoint>
+		<Speed>1.</Speed>
+		<TransitionDuration>0</TransitionDuration>
+	</FilterPreset>
+	<VideoFilterComponent ObjectID="{{ID1}}" ClassID="d10da199-beea-4dd1-b941-ed3a78766d50" Version="9">
+		<Component Version="7">
+			<Node Version="1">
+			</Node>
+			<DisplayName>Motion</DisplayName>
+			<Params Version="1">
+				<Param Index="0" ObjectRef="{{ID2}}"/>
+				<Param Index="1" ObjectRef="{{ID3}}"/>
+				<Param Index="2" ObjectRef="{{ID4}}"/>
+				<Param Index="3" ObjectRef="{{ID5}}"/>
+				<Param Index="4" ObjectRef="{{ID6}}"/>
+				<Param Index="5" ObjectRef="{{ID7}}"/>
+				<Param Index="6" ObjectRef="{{ID8}}"/>
+				<Param Index="7" ObjectRef="{{ID9}}"/>
+				<Param Index="8" ObjectRef="{{ID10}}"/>
+				<Param Index="9" ObjectRef="{{ID11}}"/>
+				<Param Index="10" ObjectRef="{{ID12}}"/>
+			</Params>
+			<Intrinsic>true</Intrinsic>
+			<InstanceName></InstanceName>
+		</Component>
+		<MatchName>AE.ADBE Motion</MatchName>
+		<VideoFilterType>2</VideoFilterType>
+		<PremiereFilterPrivateData Encoding="base64" Checksum="4294937997">AAA=</PremiereFilterPrivateData>
+	</VideoFilterComponent>
+	<PointComponentParam ObjectID="{{ID2}}" ClassID="ca81d347-309b-44d2-acc7-1c572efb973c" Version="4">
+		<Name>Position</Name>
+		<Node Version="1">
+		</Node>
+		<ParameterControlType>6</ParameterControlType>
+		<Keyframes>{{KF_1}}</Keyframes>
+		<ParameterID>1</ParameterID>
+		<UnitsString></UnitsString>
+		<UIBypassed>false</UIBypassed>
+		<IsTimeVarying>{{TV_1}}</IsTimeVarying>
+		<IsLocked>false</IsLocked>
+		<DiscontinuousInterpolate>false</DiscontinuousInterpolate>
+		<StartKeyframe>-91445760000000000,{{SV_1}},0,0,0,0,0,0,5,4,0,0,0,0</StartKeyframe>
+		<CurrentValue>0,0</CurrentValue>
+	</PointComponentParam>
+	<VideoComponentParam ObjectID="{{ID3}}" ClassID="fe47129e-6c94-4fc0-95d5-c056a517aaf3" Version="10">
+		<Name>Scale</Name>
+		<Node Version="1">
+		</Node>
+		<ParameterControlType>2</ParameterControlType>
+		<Keyframes>{{KF_2}}</Keyframes>
+		<UpperUIBound>200.</UpperUIBound>
+		<ParameterID>2</ParameterID>
+		<UnitsString></UnitsString>
+		<UIBypassed>false</UIBypassed>
+		<IsTimeVarying>{{TV_2}}</IsTimeVarying>
+		<IsLocked>false</IsLocked>
+		<DiscontinuousInterpolate>false</DiscontinuousInterpolate>
+		<StartKeyframe>-91445760000000000,{{SV_2}},0,0,0,0,0,0</StartKeyframe>
+		<CurrentValue>{{SV_2}}</CurrentValue>
+		<LowerBound>0.</LowerBound>
+		<UpperBound>10000.</UpperBound>
+	</VideoComponentParam>
+	<VideoComponentParam ObjectID="{{ID4}}" ClassID="fe47129e-6c94-4fc0-95d5-c056a517aaf3" Version="10">
+		<Name>Scale Width</Name>
+		<Node Version="1">
+		</Node>
+		<ParameterControlType>2</ParameterControlType>
+		<Keyframes>{{KF_3}}</Keyframes>
+		<UpperUIBound>200.</UpperUIBound>
+		<ParameterID>3</ParameterID>
+		<UnitsString></UnitsString>
+		<UIBypassed>false</UIBypassed>
+		<IsTimeVarying>{{TV_3}}</IsTimeVarying>
+		<IsLocked>false</IsLocked>
+		<DiscontinuousInterpolate>false</DiscontinuousInterpolate>
+		<StartKeyframe>-91445760000000000,{{SV_3}},0,0,0,0,0,0</StartKeyframe>
+		<CurrentValue>{{SV_3}}</CurrentValue>
+		<LowerBound>0.</LowerBound>
+		<UpperBound>10000.</UpperBound>
+	</VideoComponentParam>
+	<VideoComponentParam ObjectID="{{ID5}}" ClassID="cc12343e-f113-4d3b-ae05-b287db77d461" Version="10">
+		<Name> </Name>
+		<Node Version="1">
+		</Node>
+		<ParameterControlType>4</ParameterControlType>
+		<Keyframes>{{KF_4}}</Keyframes>
+		<ParameterID>4</ParameterID>
+		<UnitsString></UnitsString>
+		<UIBypassed>false</UIBypassed>
+		<IsTimeVarying>{{TV_4}}</IsTimeVarying>
+		<IsLocked>false</IsLocked>
+		<DiscontinuousInterpolate>false</DiscontinuousInterpolate>
+		<StartKeyframe>-91445760000000000,{{SV_4}},0,0,0,0,0,0</StartKeyframe>
+		<CurrentValue>{{SV_4}}</CurrentValue>
+		<LowerBound>false</LowerBound>
+		<UpperBound>true</UpperBound>
+	</VideoComponentParam>
+	<VideoComponentParam ObjectID="{{ID6}}" ClassID="fe47129e-6c94-4fc0-95d5-c056a517aaf3" Version="10">
+		<Name>Rotation</Name>
+		<Node Version="1">
+		</Node>
+		<ParameterControlType>3</ParameterControlType>
+		<Keyframes>{{KF_5}}</Keyframes>
+		<ParameterID>5</ParameterID>
+		<UnitsString></UnitsString>
+		<UIBypassed>false</UIBypassed>
+		<IsTimeVarying>{{TV_5}}</IsTimeVarying>
+		<IsLocked>false</IsLocked>
+		<DiscontinuousInterpolate>false</DiscontinuousInterpolate>
+		<StartKeyframe>-91445760000000000,{{SV_5}},0,0,0,0,0,0</StartKeyframe>
+		<CurrentValue>{{SV_5}}</CurrentValue>
+		<LowerBound>-32768.</LowerBound>
+		<UpperBound>32767.</UpperBound>
+	</VideoComponentParam>
+	<PointComponentParam ObjectID="{{ID7}}" ClassID="ca81d347-309b-44d2-acc7-1c572efb973c" Version="4">
+		<Name>Anchor Point</Name>
+		<Node Version="1">
+		</Node>
+		<ParameterControlType>6</ParameterControlType>
+		<Keyframes>{{KF_6}}</Keyframes>
+		<ParameterID>6</ParameterID>
+		<UnitsString></UnitsString>
+		<UIBypassed>false</UIBypassed>
+		<IsTimeVarying>{{TV_6}}</IsTimeVarying>
+		<IsLocked>false</IsLocked>
+		<DiscontinuousInterpolate>false</DiscontinuousInterpolate>
+		<StartKeyframe>-91445760000000000,{{SV_6}},0,0,0,0,0,0,5,4,0,0,0,0</StartKeyframe>
+		<CurrentValue>0,0</CurrentValue>
+	</PointComponentParam>
+	<VideoComponentParam ObjectID="{{ID8}}" ClassID="a4ff2d6e-7ac2-44f8-9d52-17d9ca50e542" Version="10">
+		<Name>Anti-flicker Filter</Name>
+		<Node Version="1">
+		</Node>
+		<ParameterControlType>8</ParameterControlType>
+		<Keyframes>{{KF_7}}</Keyframes>
+		<ParameterID>7</ParameterID>
+		<UnitsString></UnitsString>
+		<UIBypassed>false</UIBypassed>
+		<IsTimeVarying>{{TV_7}}</IsTimeVarying>
+		<IsLocked>false</IsLocked>
+		<DiscontinuousInterpolate>false</DiscontinuousInterpolate>
+		<StartKeyframe>-91445760000000000,{{SV_7}},0,0,0,0,0,0</StartKeyframe>
+		<CurrentValue>{{SV_7}}</CurrentValue>
+		<LowerBound>0.</LowerBound>
+		<UpperBound>1.</UpperBound>
+	</VideoComponentParam>
+	<VideoComponentParam ObjectID="{{ID9}}" ClassID="fe47129e-6c94-4fc0-95d5-c056a517aaf3" Version="10">
+		<Name>Crop Left</Name>
+		<Node Version="1">
+		</Node>
+		<ParameterControlType>2</ParameterControlType>
+		<Keyframes>{{KF_8}}</Keyframes>
+		<ParameterID>8</ParameterID>
+		<UnitsString></UnitsString>
+		<UIBypassed>false</UIBypassed>
+		<IsTimeVarying>{{TV_8}}</IsTimeVarying>
+		<IsLocked>false</IsLocked>
+		<DiscontinuousInterpolate>false</DiscontinuousInterpolate>
+		<StartKeyframe>-91445760000000000,{{SV_8}},0,0,0,0,0,0</StartKeyframe>
+		<CurrentValue>{{SV_8}}</CurrentValue>
+		<LowerBound>0.</LowerBound>
+		<UpperBound>100.</UpperBound>
+	</VideoComponentParam>
+	<VideoComponentParam ObjectID="{{ID10}}" ClassID="fe47129e-6c94-4fc0-95d5-c056a517aaf3" Version="10">
+		<Name>Crop Top</Name>
+		<Node Version="1">
+		</Node>
+		<ParameterControlType>2</ParameterControlType>
+		<Keyframes>{{KF_9}}</Keyframes>
+		<ParameterID>9</ParameterID>
+		<UnitsString></UnitsString>
+		<UIBypassed>false</UIBypassed>
+		<IsTimeVarying>{{TV_9}}</IsTimeVarying>
+		<IsLocked>false</IsLocked>
+		<DiscontinuousInterpolate>false</DiscontinuousInterpolate>
+		<StartKeyframe>-91445760000000000,{{SV_9}},0,0,0,0,0,0</StartKeyframe>
+		<CurrentValue>{{SV_9}}</CurrentValue>
+		<LowerBound>0.</LowerBound>
+		<UpperBound>100.</UpperBound>
+	</VideoComponentParam>
+	<VideoComponentParam ObjectID="{{ID11}}" ClassID="fe47129e-6c94-4fc0-95d5-c056a517aaf3" Version="10">
+		<Name>Crop Right</Name>
+		<Node Version="1">
+		</Node>
+		<ParameterControlType>2</ParameterControlType>
+		<Keyframes>{{KF_10}}</Keyframes>
+		<ParameterID>10</ParameterID>
+		<UnitsString></UnitsString>
+		<UIBypassed>false</UIBypassed>
+		<IsTimeVarying>{{TV_10}}</IsTimeVarying>
+		<IsLocked>false</IsLocked>
+		<DiscontinuousInterpolate>false</DiscontinuousInterpolate>
+		<StartKeyframe>-91445760000000000,{{SV_10}},0,0,0,0,0,0</StartKeyframe>
+		<CurrentValue>{{SV_10}}</CurrentValue>
+		<LowerBound>0.</LowerBound>
+		<UpperBound>100.</UpperBound>
+	</VideoComponentParam>
+	<VideoComponentParam ObjectID="{{ID12}}" ClassID="fe47129e-6c94-4fc0-95d5-c056a517aaf3" Version="10">
+		<Name>Crop Bottom</Name>
+		<Node Version="1">
+		</Node>
+		<ParameterControlType>2</ParameterControlType>
+		<Keyframes>{{KF_11}}</Keyframes>
+		<ParameterID>11</ParameterID>
+		<UnitsString></UnitsString>
+		<UIBypassed>false</UIBypassed>
+		<IsTimeVarying>{{TV_11}}</IsTimeVarying>
+		<IsLocked>false</IsLocked>
+		<DiscontinuousInterpolate>false</DiscontinuousInterpolate>
+		<StartKeyframe>-91445760000000000,{{SV_11}},0,0,0,0,0,0</StartKeyframe>
+		<CurrentValue>{{SV_11}}</CurrentValue>
+		<LowerBound>0.</LowerBound>
+		<UpperBound>100.</UpperBound>
+	</VideoComponentParam>

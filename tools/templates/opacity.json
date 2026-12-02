@@ -1,0 +1,28 @@
+{
+  "matchName": "AE.ADBE Opacity",
+  "displayName": "Opacity",
+  "objectCount": 5,
+  "params": [
+    {
+      "id": 1,
+      "name": "Opacity",
+      "kind": "scalar",
+      "controlType": 2,
+      "startValue": "100."
+    },
+    {
+      "id": 2,
+      "name": "Blend Mode",
+      "kind": "scalar",
+      "controlType": 10,
+      "startValue": "18"
+    },
+    {
+      "id": 3,
+      "name": "Blend Mode",
+      "kind": "scalar",
+      "controlType": 7,
+      "startValue": "0"
+    }
+  ]
+}

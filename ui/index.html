@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Fluss</title><link rel="stylesheet" href="curves.css"></head>
+<body><main class="fc" aria-label="Fluss">
+
+<div class="fc-commandbar" role="group" aria-label="Ações da curva">
+
+
+<button class="fc-icon" id="mirror" aria-label="Espelhar a curva" title="Espelhar a curva" ><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h15m-4-4 4 4-4 4M20 16H5m4-4-4 4 4 4"/></svg></button>
+<button class="fc-icon" id="linear" aria-label="Voltar ao linear" title="Voltar ao linear" ><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 19 14-14"/></svg></button>
+<button class="fc-icon" id="saveToggle" aria-label="Salvar curva atual" title="Salvar curva atual" aria-expanded="false" aria-controls="saveForm"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16 4H6v16l5-3 5 3v-7m2-10v6m-3-3h6"/></svg></button>
+<button class="fc-icon" id="controlsToggle" aria-label="Ajustes da curva" title="Ajustes da curva" aria-expanded="false" aria-controls="controls"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h4m4 0h8M4 17h9m4 0h3M8 4v6m8 4v6"/></svg></button>
+</div>
+<div class="fc-body"><section id="graphArea" class="fc-stage" aria-label="Gráfico e prévia sempre visíveis"><section class="fc-graph-wrap">
+      <canvas id="graph" aria-label="Editor da curva: arraste as alças"></canvas>
+    </section><section class="fc-preview" aria-label="Prévia da animação">
+      <div class="fc-track">
+        <div class="fc-marker" id="dot" aria-hidden="true"></div>
+      </div>
+    </section><footer class="fc-actions"><button class="fc-btn fc-btn--primary" id="apply">Aplicar curva</button></footer></section><div id="graphResizer" class="fc-resizer" role="separator" tabindex="0" aria-label="Tamanho do gráfico" aria-controls="graphArea curveLibraryPanel" aria-orientation="horizontal" aria-valuemin="20" aria-valuemax="85" aria-valuenow="69" title="Arraste para ajustar o gráfico. Use as setas ou dê dois cliques para restaurar."></div><section id="curveLibraryPanel" class="fc-workspace" aria-label="Biblioteca e ajustes"><div class="fc-toast" id="toast" role="status" aria-live="polite"></div><div class="fc-disclosures" hidden><details class="fc-disclosure" id="controls">
+        <summary><span>Ajustes da curva</span><span class="fc-summary-value" id="controlSummary">50 / 50%</span><svg class="fc-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg></summary>
+        <div class="fc-detail-body">
+          <div class="fc-percent">
+            <label class="fc-slider">
+              <span>Saída</span><input type="range" id="outRange" min="0" max="100" step="1">
+              <input type="number" id="outNum" min="0" max="100" step="1" aria-label="Influência de saída em %"><em>%</em>
+            </label>
+            <label class="fc-slider">
+              <span>Chegada</span><input type="range" id="inRange" min="0" max="100" step="1">
+              <input type="number" id="inNum" min="0" max="100" step="1" aria-label="Influência de chegada em %"><em>%</em>
+            </label>
+          </div>
+          <div class="fc-fields" id="fields">
+            <label><span>X1</span><input type="number" step="0.01" aria-label="x1"></label>
+            <label><span>Y1</span><input type="number" step="0.01" aria-label="y1"></label>
+            <label><span>X2</span><input type="number" step="0.01" aria-label="x2"></label>
+            <label><span>Y2</span><input type="number" step="0.01" aria-label="y2"></label>
+          </div>
+          <div class="fc-time">
+            <label><input type="checkbox" id="loop" checked> Loop</label>
+            <label><input type="checkbox" id="speed" checked> Velocidade</label>
+            <label><input type="checkbox" id="snap" checked> 5 em 5%</label>
+            <label class="fc-sec">Prévia <input type="number" id="seconds" min="0.1" max="10" step="0.1" value="1"> s</label>
+          </div>
+        </div>
+      </details></div><section class="fc-library" id="library" aria-label="Biblioteca de curvas">
+      <div class="fc-library-head">
+        <div class="fc-library-tabs" role="tablist" aria-label="Biblioteca de curvas">
+          <button id="tabPresets" role="tab" aria-selected="true" aria-controls="chips" tabindex="0">Prontas</button>
+          <button id="tabSaved" role="tab" aria-selected="false" aria-controls="savedCurves" tabindex="-1">Salvas <span id="savedCount">0</span></button>
+        </div>
+      </div>
+      <div class="fc-curve-grid" id="chips" role="tabpanel" aria-labelledby="tabPresets"></div>
+      <div id="savedCurves" role="tabpanel" aria-labelledby="tabSaved" hidden>
+        <div class="fc-curve-grid" id="savedGrid"></div>
+        <p class="fc-empty" id="libraryEmpty">Suas curvas salvas aparecem aqui.</p>
+      </div>
+      <form class="fc-save-form" id="saveForm" hidden>
+        <label for="curveName" class="fc-field-caption">Salvar curva atual</label>
+        <div class="fc-save-row">
+          <input type="text" id="curveName" maxlength="48" placeholder="Nome da curva" autocomplete="off">
+          <button class="fc-btn fc-btn--small" id="save" type="submit">Salvar</button>
+        </div>
+      </form>
+    </section></section></div>
+
+</main><script src="../src/curve.js"></script><script src="../cep/host.js"></script><script src="curves.js"></script></body></html>
