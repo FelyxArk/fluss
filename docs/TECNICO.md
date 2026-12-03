@@ -102,9 +102,12 @@ No SendKeys, `+` é Shift, `^` é Ctrl, `%` é Alt e `{F2}` é a tecla F2.
 
 O painel confirma o diálogo com Enter e usa as opções que estiverem marcadas nele. No Premiere 26, elas vêm assim: Scale Attribute Times, Motion, Opacity, Time Remapping e Unassigned Masks. Como o clipe-modelo tem a mesma duração do seu clipe, escalar os tempos não muda nada. **Time Remapping e Unassigned Masks também são colados.** Se o seu clipe tiver remapeamento de tempo ou máscaras, desmarque essas opções no diálogo (Editar › Colar atributos) antes de aplicar; confira se o Premiere mantém a escolha nas próximas vezes.
 
+## Premiere 23 a 25 (sem testes)
+
+O projeto-modelo foi gravado no Premiere 26, e uma versão anterior não importa projeto de versão mais nova. Por isso, no 23, 24 e 25, toda aplicação vai pelo Substituir, que parte da exportação da própria sequência (`exportAsProject`, na versão de quem usa), e o pré-aquecimento não roda (ele importa o modelo). Até a 0.5.1 essas versões eram recusadas. **Nada foi testado nelas**: o formato dos keyframes no `.prproj`, os textos do menu (Window › Effect Controls, Paste Attributes) e o Node do CEP dessas versões podem ser diferentes.
+
 ## O que o painel recusa antes de mudar qualquer coisa
 
-- Premiere mais antigo que o 26 (2026): os projetos auxiliares saem do projeto-modelo gravado no 26, e uma versão anterior não importa projeto de versão mais nova.
 - Nenhum clipe, mais de um clipe ou nenhuma sequência ativa.
 - Menos de 2 keyframes numa propriedade animada.
 - Um Motion com estrutura diferente do modelo, por exemplo em outra versão do Premiere.

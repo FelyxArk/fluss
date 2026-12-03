@@ -37,7 +37,7 @@ Set-Content -LiteralPath (Join-Path $stage 'Remover.cmd') -Encoding ASCII -Value
   'pause'
 )
 Set-Content -LiteralPath (Join-Path $stage 'LEIA-ME.txt') -Encoding UTF8 -Value @(
-  "Fluss $version - painel de curvas para o Premiere Pro 2026 ou mais novo (Windows).",
+  "Fluss $version - painel de curvas para o Premiere Pro (Windows). Testado no 2026 ou mais novo; 2023 a 2025 liberados, sem testes.",
   '',
   '1. Feche o Premiere.',
   '2. Clique duas vezes em Instalar.cmd.',

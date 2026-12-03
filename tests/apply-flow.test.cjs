@@ -169,6 +169,8 @@ function simulate({ blend, tamperAfterPaste = false, wrongActive = false, projec
   if (settingsJson) { fs.mkdirSync(path.join(appData, 'Fluss'), { recursive: true }); fs.writeFileSync(path.join(appData, 'Fluss', 'settings.json'), JSON.stringify(settingsJson)); }
   const api = {
     read: () => target,
+    // Substituir (Premiere anterior ao 26): a exportação simulada para aqui, o teste só confere o caminho escolhido.
+    exportSequence: () => { log.push('export'); return { error: 'exportação simulada' }; },
     // Effect Controls simulado: com selectAll, todos os keyframes do alvo estão selecionados (colar acrescenta um
     // keyframe em cada propriedade animada; Undo volta).
     probeState: r => {
@@ -280,12 +282,22 @@ test('painel: aplica com Copiar do clipe-modelo e Colar atributos no destino, ne
   s.cleanup();
 });
 
-test('painel: Premiere mais antigo que o 26 recusa antes de mexer em qualquer coisa', async () => {
-  const s = simulate({ version: '25.4.1' });
+test('painel: Premiere anterior ao 26 (sem testes) vai pelo Substituir e nunca importa o modelo do 26', async () => {
+  const s = simulate({ version: '25.4.1', settingsJson: { warmupStableMs: 0, warmupRetryMs: 0 } });
+  const w = await s.host.warmup();
+  assert.ok(!s.log.some(l => l.startsWith('warmFile')), 'sem pré-aquecimento: ' + JSON.stringify(w));
   const r = await s.host.apply({ bezier: B });
-  assert.strictEqual(r.ok, false);
-  assert.match(r.message, /precisa do Premiere Pro 26 \(2026\) ou mais novo\. Este é o 25\.4\.1/);
-  assert.ok(!s.log.some(l => /^(import|select|keys (?!ping))/.test(l)), s.log.join(' | '));
+  assert.doesNotMatch(r.message, /precisa do Premiere/);
+  assert.ok(s.log.includes('export'), s.log.join(' | '));
+  assert.ok(!s.log.some(l => /^import/.test(l)), s.log.join(' | '));
+  assert.strictEqual(r.measurement.metadata.mode, 'replace');
+  s.cleanup();
+});
+
+test('painel: no Premiere 26 o mesmo clipe vai por Colar atributos', async () => {
+  const s = simulate({ version: '26.1.0' });
+  await (await s.host.apply({ bezier: B })).check;
+  assert.ok(!s.log.includes('export') && s.log.includes('import'), s.log.join(' | '));
   s.cleanup();
 });
 

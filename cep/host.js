@@ -176,9 +176,11 @@
   let warm = { state: 'idle', files: {} }, warming = null, lastWarmCheck = 0;
   const PROJECT_STABLE_MS = 15000, WARM_MAX_BYTES = 2 * 1024 * 1024;
   let project = { path: null, since: 0 };
-  // Os projetos auxiliares saem do projeto-modelo, gravado no Premiere 26: uma versão mais antiga não importa projeto
-  // de versão mais nova. Versão ilegível não bloqueia.
-  const MIN_PREMIERE = 26;
+  // O projeto-modelo foi gravado no Premiere 26, e uma versão mais antiga não importa projeto de versão mais nova.
+  // Abaixo do 26 (23 a 25, sem testes feitos), a aplicação vai sempre pelo Substituir, que parte da exportação da
+  // própria sequência do usuário (na versão dele), e o pré-aquecimento (que importa o modelo) não roda.
+  const TEMPLATE_PREMIERE = 26;
+  const olderThanTemplate = v => !!v && v.major < TEMPLATE_PREMIERE;
   let versionCache = null;
   function premiereVersion() {
     if (versionCache) return Promise.resolve(versionCache);
@@ -219,6 +221,7 @@
     if (settings().warmup === false || busy || warm.state === 'failed') return warm;
     if (warm.files.paste && warm.files.replace) return warm;
     if (!fs.existsSync(TEMPLATE)) return warm;
+    if (olderThanTemplate(await premiereVersion())) return Object.assign({}, warm, { waiting: 'Premiere anterior ao 26' });
     // O mouse entra e sai do painel o tempo todo: no máximo uma consulta a cada 3 s.
     const retryMs = Number.isFinite(settings().warmupRetryMs) ? settings().warmupRetryMs : 3000;
     if (Date.now() - lastWarmCheck < retryMs) return warm;
@@ -464,9 +467,8 @@
             '\nRegistro da medição: ' + storage.recordingMs.toFixed(1) + ' ms' + (storage.saved ? '' : ' (não foi salvo)') };
       };
       try {
-        const version = await premiereVersion();
-        if (version && version.major < MIN_PREMIERE)
-          throw Object.assign(new Error(`O Fluss precisa do Premiere Pro ${MIN_PREMIERE} (${2000 + MIN_PREMIERE}) ou mais novo. Este é o ${version.text}.`), { refused: true });
+        const version = await premiereVersion(), older = olderThanTemplate(version);
+        if (version) timing.setMetadata({ premiere: version.text });
         timing.begin('read_target');
         const before = await call('read');
         timing.end();
@@ -499,8 +501,8 @@
         for (let n = 2; usedNames.has(name); n++) name = base + '-' + n;
         usedNames.add(name);
         // Efeito nativo animado (Transform...) ou só parte das propriedades: Colar atributos duplicaria o efeito
-        // (ou colaria o efeito inteiro), então o clipe é substituído.
-        if (planner.needsReplace(before, chosen)) {
+        // (ou colaria o efeito inteiro), então o clipe é substituído. Premiere anterior ao 26: sempre (veja acima).
+        if (older || planner.needsReplace(before, chosen)) {
           timing.setMetadata({ mode: 'replace' });
           const r = await applyReplace(before, bezier, name, timing, finish, t => { target = t; }, chosen, fromSelection);
           if (r.check) inBackground = true;

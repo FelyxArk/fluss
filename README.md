@@ -15,7 +15,8 @@
 ## Requisitos
 
 - Windows.
-- Premiere Pro 2026 (versão 26) ou mais novo.
+- Premiere Pro 2026 (versão 26) ou mais novo: é onde o Fluss foi testado.
+- Premiere Pro 2023, 2024 e 2025 (versões 23 a 25): **liberado, mas sem testes feitos**. Nessas versões toda aplicação vai pelo modo Substituir (veja [Como funciona](#como-funciona)). Se algo der errado, abra uma [issue](../../issues) dizendo a versão do Premiere.
 
 ## Instalar
 
@@ -92,6 +93,6 @@ Você pode usar, estudar, modificar e publicar outras versões do Fluss, inclusi
 
 ## English summary
 
-**Fluss** is a CEP panel for Adobe Premiere Pro (Windows, version 2026 or newer) that applies true Bézier easing curves to existing keyframes. You draw the curve in a graph editor, select the keyframes or properties in Effect Controls, and click Apply. Fluss writes the curve into a small helper project, imports it, verifies it, and pastes the attributes onto your clip, so the native Premiere handles end up exactly as drawn. One Ctrl+Z undoes it. Install it from Frey Hub or from the [Releases](../../releases/latest) zip (`Instalar.cmd`).
+**Fluss** is a CEP panel for Adobe Premiere Pro (Windows; tested on version 2026 and newer; 2023–2025 are allowed but untested) that applies true Bézier easing curves to existing keyframes. You draw the curve in a graph editor, select the keyframes or properties in Effect Controls, and click Apply. Fluss writes the curve into a small helper project, imports it, verifies it, and pastes the attributes onto your clip, so the native Premiere handles end up exactly as drawn. One Ctrl+Z undoes it. Install it from Frey Hub or from the [Releases](../../releases/latest) zip (`Instalar.cmd`).
 
 Created by Felix ([FelyxArk](https://github.com/FelyxArk)). Licensed under [Apache 2.0](LICENSE): you may use, modify and publish your own versions, as long as you give credit, keep the [NOTICE](NOTICE) file, and state that your version is based on Fluss by Felix (FelyxArk).
