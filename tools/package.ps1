@@ -10,16 +10,8 @@ $version = $manifest.ExtensionManifest.ExtensionBundleVersion
 $dist = Join-Path $root 'dist'
 $stage = Join-Path $dist 'Fluss'
 
-# Arquivos usados em tempo de execucao (o resto fica de fora).
-$files = @(
-  'CSXS\manifest.xml',
-  'ui\index.html', 'ui\curves.css', 'ui\curves.js',
-  'jsx\fluss.jsx',
-  'cep\host.js', 'cep\keys.ps1',
-  'src\apply-timing.cjs', 'src\audio-effects.cjs', 'src\curve.js', 'src\helper-project.cjs',
-  'src\overwrite-project.cjs', 'src\preset-builder.cjs', 'src\selection-probe.cjs', 'src\target-plan.cjs',
-  'template\FlussModelo.prproj', 'template\silencio-estereo.wav'
-)
+# Arquivos usados em tempo de execucao (o resto fica de fora): a lista fica em tools\package-files.txt.
+$files = @(Get-Content -LiteralPath (Join-Path $PSScriptRoot 'package-files.txt') | ForEach-Object { $_.Trim() } | Where-Object { $_ -and -not $_.StartsWith('#') })
 
 if (Test-Path $stage) { Remove-Item -LiteralPath $stage -Recurse -Force }
 New-Item -ItemType Directory -Force -Path $stage | Out-Null

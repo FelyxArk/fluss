@@ -1,0 +1,26 @@
+# Arquivos que o painel usa em tempo de execucao: o pacote leva so estes (tools\package.ps1).
+# tests\package.test.cjs monta um pacote com esta lista e roda o codigo a partir dele: um arquivo
+# lido pelo painel e esquecido aqui faz o teste falhar.
+CSXS\manifest.xml
+ui\index.html
+ui\curves.css
+ui\curves.js
+jsx\fluss.jsx
+cep\host.js
+cep\keys.ps1
+src\apply-timing.cjs
+src\audio-effects.cjs
+src\curve.js
+src\helper-project.cjs
+src\overwrite-project.cjs
+src\preset-builder.cjs
+src\selection-probe.cjs
+src\target-plan.cjs
+template\FlussModelo.prproj
+template\silencio-estereo.wav
+template\efeitos\motion.json
+template\efeitos\motion.xml
+template\efeitos\opacity.json
+template\efeitos\opacity.xml
+template\efeitos\transform.json
+template\efeitos\transform.xml

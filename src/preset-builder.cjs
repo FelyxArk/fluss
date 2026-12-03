@@ -12,7 +12,8 @@ const curve = require('./curve.js');
 
 const TICKS_PER_SECOND = 254016000000;
 const DEFAULT_INFLUENCE = 1 / 6;
-const TEMPLATE_DIR = path.join(__dirname, '..', 'tools', 'templates');
+// Os modelos de efeito vao no pacote (template/ e copiada pelo instalador e pelo Frey Hub).
+const TEMPLATE_DIR = path.join(__dirname, '..', 'template', 'efeitos');
 const EFFECTS = { motion: 'motion', opacity: 'opacity', transform: 'transform' };
 const cache = new Map();
 

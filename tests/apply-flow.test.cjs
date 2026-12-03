@@ -157,8 +157,9 @@ test('verify: igual passa; valor, tempo e clipe diferentes sao apontados', () =>
 function simulate({ blend, tamperAfterPaste = false, wrongActive = false, projectOpen = true, settingsJson = null, copyFails = [], targetOverride = null, realTemplate = false, helperFor = null, selectAll = true, version = '26.1.0', warmFileResult = null } = {}) {
   const appData = fs.mkdtempSync(path.join(os.tmpdir(), 'fc-'));
   const fakeRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'fc-root-'));
-  for (const d of ['src', 'cep', 'jsx', 'tools']) fs.cpSync(path.join(ROOT, d), path.join(fakeRoot, d), { recursive: true });
-  fs.mkdirSync(path.join(fakeRoot, 'template'));
+  // Só o que vai no pacote (sem tools/): um arquivo lido de fora do pacote falha aqui também.
+  for (const d of ['src', 'cep', 'jsx']) fs.cpSync(path.join(ROOT, d), path.join(fakeRoot, d), { recursive: true });
+  fs.cpSync(path.join(ROOT, 'template', 'efeitos'), path.join(fakeRoot, 'template', 'efeitos'), { recursive: true });
   if (realTemplate) fs.copyFileSync(path.join(ROOT, 'template', 'FlussModelo.prproj'), path.join(fakeRoot, 'template', 'FlussModelo.prproj'));
   else fs.writeFileSync(path.join(fakeRoot, 'template', 'FlussModelo.prproj'), zlib.gzipSync(templateProject()));
   let target = targetOverride || targetRead();

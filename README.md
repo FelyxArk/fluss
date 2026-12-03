@@ -75,7 +75,7 @@ Estrutura:
 | `cep/` | O fluxo do Aplicar (`host.js`) e os comandos de menu do Premiere (`keys.ps1`) |
 | `jsx/` | ExtendScript: ler o clipe, importar, apagar e selecionar |
 | `src/` | Matemática da curva, gravação no `.prproj`, planejamento e conferências |
-| `template/` | O projeto-modelo e o arquivo de silêncio do áudio |
+| `template/` | O projeto-modelo, o arquivo de silêncio do áudio e os modelos de efeito (`efeitos/`) |
 | `tools/` | Pacote, instalador, limpeza de caminhos e ferramentas de medição |
 | `tests/` | Testes com o Premiere simulado |
 

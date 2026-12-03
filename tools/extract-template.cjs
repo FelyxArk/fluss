@@ -1,7 +1,7 @@
 'use strict';
 // Extrai de um .prfpset um efeito (FilterPreset + componente + parametros) como modelo com marcadores.
 // Uso: node tools/extract-template.cjs <arquivo.prfpset> <ObjectID do FilterPreset> <nome>
-// Gera tools/templates/<nome>.xml e <nome>.json (lista dos parametros).
+// Gera template/efeitos/<nome>.xml e <nome>.json (lista dos parametros).
 // Marcadores: {{ID0..n}}, {{TYPE}}, {{ANCHOR_IN}}, {{ANCHOR_OUT}}, {{DESC}} e, por ParameterID p,
 // {{KF_p}} (keyframes), {{TV_p}} (IsTimeVarying) e {{SV_p}} (valor estatico do StartKeyframe).
 const fs = require('fs');
@@ -54,7 +54,7 @@ const blocks = order.map(id => {
 
 const matchName = /<FilterMatchName>(.*?)<\/FilterMatchName>/.exec(preset)[1];
 const displayName = /<DisplayName>(.*?)<\/DisplayName>/.exec(component)[1];
-const outDir = path.join(__dirname, 'templates');
+const outDir = path.join(__dirname, '..', 'template', 'efeitos');
 fs.mkdirSync(outDir, { recursive: true });
 fs.writeFileSync(path.join(outDir, name + '.xml'), blocks.join('\n') + '\n');
 fs.writeFileSync(path.join(outDir, name + '.json'), JSON.stringify({ matchName, displayName, objectCount: order.length, params }, null, 2) + '\n');
