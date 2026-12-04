@@ -26,7 +26,8 @@ function save(file, xml, { overwrite = false } = {}) {
   try { fs.renameSync(temp, file); } catch (err) { try { fs.unlinkSync(temp); } catch (_) {} throw err; }
 }
 
-function fail(message) { throw Object.assign(new Error(message), { refused: true }); }
+// Recusa com código (catálogo em src/error-codes.cjs).
+function fail(code, message) { throw Object.assign(new Error(message), { refused: true, code }); }
 
 // Objetos de primeiro nivel do .prproj, por ObjectID ou ObjectUID.
 function objects(xml) {
@@ -59,13 +60,13 @@ function reachable(map, from, stopTags = []) {
 function inspect(xml) {
   const map = objects(xml);
   const seqs = [...map.entries()].filter(([, o]) => o.tag === 'Sequence' && field(o.text, 'Name') === TEMPLATE_SEQUENCE);
-  if (seqs.length !== 1) fail(`O projeto-modelo precisa ter uma sequência chamada "${TEMPLATE_SEQUENCE}" (achei ${seqs.length}).`);
+  if (seqs.length !== 1) fail('FLUSS_TEMPLATE_SEQUENCE_COUNT', `O projeto-modelo precisa ter uma sequência chamada "${TEMPLATE_SEQUENCE}" (achei ${seqs.length}).`);
   const [sequenceId, seq] = seqs[0];
   const items = reachable(map, sequenceId, ['SubClip']).filter(id => map.get(id).tag === 'VideoClipTrackItem');
-  if (items.length !== 1) fail(`A sequência "${TEMPLATE_SEQUENCE}" precisa ter exatamente um clipe de vídeo (achei ${items.length}).`);
+  if (items.length !== 1) fail('FLUSS_TEMPLATE_CLIP_COUNT', `A sequência "${TEMPLATE_SEQUENCE}" precisa ter exatamente um clipe de vídeo (achei ${items.length}).`);
   const item = map.get(items[0]);
   const chainId = /<Components ObjectRef="([^"]+)"\/>/.exec(item.text);
-  if (!chainId) fail('O clipe do modelo não tem efeitos gravados. Crie keyframes em Motion e Opacity no modelo.');
+  if (!chainId) fail('FLUSS_TEMPLATE_NO_EFFECTS', 'O clipe do modelo não tem efeitos gravados. Crie keyframes em Motion e Opacity no modelo.');
   const components = {};
   for (const id of reachable(map, chainId[1], ['VideoFilterComponent'])) {
     const o = map.get(id);
@@ -75,7 +76,7 @@ function inspect(xml) {
     for (const [effect, name] of Object.entries(MATCH)) if (match === name) components[effect] = { id, params: paramIds };
   }
   for (const effect of Object.keys(MATCH))
-    if (!components[effect]) fail(`O clipe do modelo não tem ${MATCH[effect].replace('AE.ADBE ', '')} gravado. Crie keyframes nele no modelo.`);
+    if (!components[effect]) fail('FLUSS_TEMPLATE_EFFECT_MISSING', `O clipe do modelo não tem ${MATCH[effect].replace('AE.ADBE ', '')} gravado. Crie keyframes nele no modelo.`);
   // Ponto de entrada da midia do clipe-modelo: os keyframes ficam na mesma base.
   const sub = /<SubClip ObjectRef="([^"]+)"\/>/.exec(item.text);
   let inTicks = '0';
@@ -118,8 +119,8 @@ function inspectAudio(map, sequenceId) {
 // Ordem observada: Name, ParameterControlType, ParameterID, IsTimeVarying, StartKeyframe, Keyframes, CurrentValue, limites.
 function editParam(text, meta, change, audio = false) {
   const tag = text.trimStart().startsWith('<PointComponentParam') ? 'point' : 'scalar';
-  if (tag !== meta.kind) fail(`${meta.name}: o modelo e o clipe não têm o mesmo tipo de propriedade.`);
-  if (!/<StartKeyframe>/.test(text)) fail(`${meta.name}: o modelo não tem valor inicial gravado.`);
+  if (tag !== meta.kind) fail('FLUSS_TEMPLATE_PARAM_KIND', `${meta.name}: o modelo e o clipe não têm o mesmo tipo de propriedade.`);
+  if (!/<StartKeyframe>/.test(text)) fail('FLUSS_TEMPLATE_NO_START_VALUE', `${meta.name}: o modelo não tem valor inicial gravado.`);
   const p = { kind: meta.kind, controlType: meta.controlType, name: meta.name };
   const indent = (/\n(\t+)<StartKeyframe>/.exec(text) || [null, '\t\t'])[1];
   const first = change.animated ? change.animated.keys[0].value : change.value;
@@ -152,13 +153,13 @@ function prepare(xml, plan, name) {
   const apply = (list, components, shift, label) => {
     for (const fx of list) {
       const comp = components[fx.effect];
-      if (!comp) fail(`O projeto-modelo não tem ${fx.effect} gravado no clipe de ${label}.`);
+      if (!comp) fail('FLUSS_TEMPLATE_EFFECT_MISSING', `O projeto-modelo não tem ${fx.effect} gravado no clipe de ${label}.`);
       const metas = isAudio(fx.effect) ? audioParams(fx.effect) : params(fx.effect);
-      if (comp.params.length !== metas.length) fail(`${fx.effect}: o modelo tem ${comp.params.length} propriedades e o Fluss conhece ${metas.length}.`);
+      if (comp.params.length !== metas.length) fail('FLUSS_TEMPLATE_PARAM_COUNT', `${fx.effect}: o modelo tem ${comp.params.length} propriedades e o Fluss conhece ${metas.length}.`);
       metas.forEach((meta, i) => {
         const id = comp.params[i];
         const text = info.map.get(id).text;
-        if (!isAudio(fx.effect) && Number(field(text, 'ParameterID')) !== meta.id) fail(`${fx.effect}: propriedade ${i + 1} do modelo fora da ordem esperada.`);
+        if (!isAudio(fx.effect) && Number(field(text, 'ParameterID')) !== meta.id) fail('FLUSS_TEMPLATE_PARAM_ORDER', `${fx.effect}: propriedade ${i + 1} do modelo fora da ordem esperada.`);
         let change;
         if (fx.animated[meta.id]) {
           const a = fx.animated[meta.id];
@@ -171,7 +172,7 @@ function prepare(xml, plan, name) {
   };
   if (before.video) apply(plan.preset.effects || [], info.components, BigInt(info.inTicks) - BigInt(before.video.inTicks), 'vídeo');
   if (before.audio && (plan.preset.audioEffects || []).length) {
-    if (!info.audio) fail('O projeto-modelo não tem o clipe de áudio (trilha A1). Veja o README.');
+    if (!info.audio) fail('FLUSS_TEMPLATE_NO_AUDIO', 'O projeto-modelo não tem o clipe de áudio (trilha A1). Veja o README.');
     apply(plan.preset.audioEffects, info.audio.components, BigInt(info.audio.inTicks) - BigInt(before.audio.inTicks), 'áudio');
   }
   // Efeitos sem animacao no destino tambem sao colados: o modelo recebe os valores atuais do clipe.
@@ -181,14 +182,14 @@ function prepare(xml, plan, name) {
   for (const subId of [info.subClipId, info.audio && info.audio.subClipId]) {
     if (!subId) continue;
     const sub = info.map.get(subId);
-    if (!/<Name>[^<]*<\/Name>/.test(sub.text)) fail('O clipe do modelo não tem nome gravado.');
+    if (!/<Name>[^<]*<\/Name>/.test(sub.text)) fail('FLUSS_TEMPLATE_CLIP_NO_NAME', 'O clipe do modelo não tem nome gravado.');
     edits.push({ obj: sub, text: sub.text.replace(/<Name>[^<]*<\/Name>/, `<Name>${name}</Name>`) });
   }
   edits.sort((a, b) => b.obj.start - a.obj.start);
   let out = xml;
   for (const e of edits) out = out.slice(0, e.obj.start) + e.text + out.slice(e.obj.end);
   const renamed = out.split(`<Name>${TEMPLATE_SEQUENCE}</Name>`).join(`<Name>${name}</Name>`);
-  if (!renamed.includes(`<Name>${name}</Name>`)) fail('Não achei o nome da sequência do modelo para renomear.');
+  if (!renamed.includes(`<Name>${name}</Name>`)) fail('FLUSS_TEMPLATE_SEQUENCE_NAME', 'Não achei o nome da sequência do modelo para renomear.');
   return { xml: renamed, sequenceId: info.sequenceId, inTicks: info.inTicks, name };
 }
 
@@ -214,4 +215,36 @@ function relinkMedia(xml, title, file) {
   return { xml: out, count: edits.length };
 }
 
-module.exports = { load, save, inspect, prepare, objects, refs, field, relinkMedia, TEMPLATE_SEQUENCE };
+// ---------- Versão do projeto ----------
+// O Premiere recusa importar um projeto gravado numa versão mais nova que a dele, e o que ele confere é o número do
+// <Project ObjectID="1" ... Version="N">. O modelo foi gravado no 26 (N=45); no 23 a 25 o painel regrava esse número
+// com o da versão de quem usa (o mesmo que as ferramentas de "rebaixar projeto" do Premiere fazem). O resto do modelo
+// fica igual, e o clipe-modelo importado é conferido antes de qualquer colagem.
+const PROJECT_VERSION = /(<Project ObjectID="1" ClassID="[^"]+" Version=")(\d+)(")/;
+function projectVersion(xml) {
+  const m = PROJECT_VERSION.exec(String(xml || '').slice(0, 20000));
+  return m ? Number(m[2]) : null;
+}
+function withProjectVersion(xml, version) {
+  if (!Number.isInteger(version) || version <= 0) return xml;
+  if (!PROJECT_VERSION.test(xml.slice(0, 20000))) fail('FLUSS_TEMPLATE_NO_VERSION', 'O projeto-modelo não tem o número de versão do Premiere.');
+  return xml.replace(PROJECT_VERSION, (m, a, v, b) => a + version + b);
+}
+// Versão de um .prproj lendo só o começo (projetos de usuário passam de centenas de MB): o cabeçalho vem nos
+// primeiros KB descompactados. null se não der para ler.
+function fileProjectVersion(file, maxBytes = 256 * 1024) {
+  let fd;
+  try {
+    fd = fs.openSync(file, 'r');
+    const buf = Buffer.alloc(maxBytes), n = fs.readSync(fd, buf, 0, maxBytes, 0), head = buf.subarray(0, n);
+    const text = head[0] === 0x1f && head[1] === 0x8b
+      ? zlib.gunzipSync(head, { finishFlush: zlib.constants.Z_SYNC_FLUSH }).toString('utf8') : head.toString('utf8');
+    return projectVersion(text);
+  } catch (_) {
+    return null;
+  } finally {
+    if (fd !== undefined) try { fs.closeSync(fd); } catch (_) {}
+  }
+}
+
+module.exports = { load, save, inspect, prepare, objects, refs, field, relinkMedia, projectVersion, withProjectVersion, fileProjectVersion, TEMPLATE_SEQUENCE };

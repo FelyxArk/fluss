@@ -8,7 +8,8 @@
 const { objects, refs, field } = require('./helper-project.cjs');
 const { keyframes } = require('./preset-builder.cjs');
 
-function fail(message) { throw Object.assign(new Error(message), { refused: true }); }
+// Recusa com código (catálogo em src/error-codes.cjs).
+function fail(code, message) { throw Object.assign(new Error(message), { refused: true, code }); }
 
 const KIND_GROUP = { video: 'VideoTrackGroup', audio: 'AudioTrackGroup' };
 const KIND_ITEM = { video: 'VideoClipTrackItem', audio: 'AudioClipTrackItem' };
@@ -18,7 +19,7 @@ const CURVED_CONTROLS = new Set(['2', '3', '6']);
 // Trilhas de um tipo, na ordem, cada uma com a lista de clipes (ids, na ordem do Index).
 function tracks(map, sequenceId, kind) {
   const seq = map.get(sequenceId);
-  if (!seq || seq.tag !== 'Sequence') fail('A sequência exportada não foi encontrada no arquivo.');
+  if (!seq || seq.tag !== 'Sequence') fail('FLUSS_EXPORT_NO_SEQUENCE', 'A sequência exportada não foi encontrada no arquivo.');
   const group = refs(seq.text).map(id => map.get(id)).find(o => o && o.tag === KIND_GROUP[kind]);
   if (!group) return [];
   return [...group.text.matchAll(/<Track Index="(\d+)" ObjectU?Ref="([^"]+)"\/>/g)]
@@ -39,7 +40,7 @@ function findItem(map, sequenceId, part) {
   // O Premiere não grava valores padrão: um clipe no início da sequência não tem <Start>.
   const start = item ? (field(item.text, 'Start') || '0') : null;
   if (!item || item.tag !== KIND_ITEM[part.kind] || start !== String(part.startTicks) || field(item.text, 'End') !== String(part.endTicks))
-    fail('Não achei o clipe de ' + (part.kind === 'audio' ? 'áudio' : 'vídeo') + ' na cópia exportada da sequência.');
+    fail('FLUSS_EXPORT_CLIP_NOT_FOUND', 'Não achei o clipe de ' + (part.kind === 'audio' ? 'áudio' : 'vídeo') + ' na cópia exportada da sequência.');
   return { id, item, trackId: t.id };
 }
 
@@ -97,7 +98,7 @@ function curveItem(map, item, bezier, { kind = 'video', only = null } = {}) {
       if (!parsed) continue;
       let text;
       try { text = p.obj.text.replace(/<Keyframes>[\s\S]*?<\/Keyframes>/, '<Keyframes>' + keyframes(parsed.keys, bezier, parsed.kind) + '</Keyframes>'); }
-      catch (err) { fail(`${field(p.obj.text, 'Name') || comp.matchName}: ${err.message}`); }
+      catch (err) { fail(err.code || 'FLUSS_EXPORT_PARAM_ERROR', `${field(p.obj.text, 'Name') || comp.matchName}: ${err.message}`); }
       edits.push({ obj: p.obj, text });
       curved.push({ id: `${kind}|${comp.matchName}#${occ}|${i}`, effect: comp.matchName, name: field(p.obj.text, 'Name') || '', keys: parsed.keys.length });
     }
@@ -122,7 +123,7 @@ function keepOnly(t, keepId) {
 function build(xml, target, bezier, { newId, name, requireCurves = true, compact = false, only = null }) {
   const map = objects(xml);
   const parts = ['video', 'audio'].filter(k => target[k]);
-  if (!parts.length) fail('Nada para sobrescrever.');
+  if (!parts.length) fail('FLUSS_REPLACE_NOTHING', 'Nada para sobrescrever.');
   const found = {}, edits = [], curved = [], chosen = only ? new Set(only) : null;
   for (const kind of parts) {
     found[kind] = findItem(map, target.sequenceId, Object.assign({ kind }, target[kind]));
@@ -133,9 +134,9 @@ function build(xml, target, bezier, { newId, name, requireCurves = true, compact
   // Cada propriedade escolhida precisa ter sido achada (e curvada) na cópia exportada; senão, nada muda.
   if (chosen) {
     const done = new Set(curved.map(c => c.id)), missing = [...chosen].filter(id => !done.has(id));
-    if (missing.length) fail('A cópia exportada não tem a propriedade escolhida com keyframes que a curva possa mudar (' + missing.join(', ') + ').');
+    if (missing.length) fail('FLUSS_EXPORT_PARAM_MISSING', 'A cópia exportada não tem a propriedade escolhida com keyframes que a curva possa mudar (' + missing.join(', ') + ').');
   }
-  if (!curved.length && requireCurves) fail('O clipe não tem keyframes que a curva possa mudar.');
+  if (!curved.length && requireCurves) fail('FLUSS_NOTHING_TO_CURVE', 'O clipe não tem keyframes que a curva possa mudar.');
   // Sem compactar: cada clipe fica na trilha original, e as demais trilhas, vazias.
   if (!compact)
     for (const kind of ['video', 'audio'])

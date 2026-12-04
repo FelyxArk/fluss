@@ -15,8 +15,16 @@
   const forget = () => Object.keys(require.cache || {}).forEach(k => { if (ours(k)) delete require.cache[k]; });
   forget();
 
-  let planner, helper, profiler, replacer, probe;
+  const dataDir = path.join(process.env.APPDATA || path.join(os.homedir(), 'Library', 'Application Support'), 'Fluss');
+  // Erros com código e o que foi feito, para o relatório do Frey Hub (src/error-log.cjs).
+  const ERRORS_FILE = path.join(dataDir, 'erros.jsonl');
+  let version = '';
+  try { version = (/ExtensionBundleVersion="([^"]+)"/.exec(fs.readFileSync(path.join(root, 'CSXS', 'manifest.xml'), 'utf8')) || [])[1] || ''; } catch (_) {}
+
+  let planner, helper, profiler, replacer, probe, errorLog, codes;
   try {
+    errorLog = require(path.join(root, 'src', 'error-log.cjs'));
+    codes = require(path.join(root, 'src', 'error-codes.cjs'));
     probe = require(path.join(root, 'src', 'selection-probe.cjs'));
     planner = require(path.join(root, 'src', 'target-plan.cjs'));
     helper = require(path.join(root, 'src', 'helper-project.cjs'));
@@ -24,12 +32,17 @@
     replacer = require(path.join(root, 'src', 'overwrite-project.cjs'));
   } catch (err) {
     window.FlussHostError = 'Falha ao iniciar o painel: ' + (err && err.message || err);
+    // Sem o módulo de registro: a linha vai direto, no mesmo formato.
+    try {
+      fs.mkdirSync(dataDir, { recursive: true });
+      fs.appendFileSync(ERRORS_FILE, JSON.stringify({ id: 'F-START' + Date.now().toString(16).slice(-3).toUpperCase(), at: new Date().toISOString(), tool: 'Fluss',
+        code: 'FLUSS_PANEL_START_FAILED', message: window.FlussHostError.slice(0, 300), where: 'start', detail: ('Fluss ' + version + ' · ' + (err && err.stack || err)).slice(0, 1000), related: '' }) + '\n');
+    } catch (_) {}
     return;
   }
 
   const BIN = 'Fluss', PREFIX = 'Fluss Modelo ';
   const TEMPLATE = path.join(root, 'template', 'FlussModelo.prproj');
-  const dataDir = path.join(process.env.APPDATA || path.join(os.homedir(), 'Library', 'Application Support'), 'Fluss');
   let busy = false, sampleInSession = 0;
   const usedNames = new Set();
   const HELPER_FILE = path.join(dataDir, 'helpers', 'Fluss_Modelo_atual.prproj');
@@ -64,20 +77,28 @@
     try { return JSON.parse(fs.readFileSync(path.join(dataDir, 'settings.json'), 'utf8')); } catch (_) { return {}; }
   }
 
-  function evalJSX(code) {
+  // Erro com código (catálogo em src/error-codes.cjs) e a causa técnica, para o registro de erros.
+  const coded = (code, message, cause, extra) => Object.assign(new Error(message), { code, cause: cause || '' }, extra);
+  // Resposta de erro do ExtendScript: código, função e (numa exceção do próprio Premiere) a linha.
+  const scriptCause = (fn, r) => 'função=' + (r.fn || fn) + (r.premiere && r.line ? ' linha=' + r.line : '') + (r.premiere ? ' exceção do Premiere' : '') + ' erro=' + r.error;
+  const scriptError = (fn, r) => coded(codes.valid(r.code) ? r.code : codes.scriptCode(fn), r.error, scriptCause(fn, r));
+
+  function evalJSX(code, fn) {
     return new Promise((resolve, reject) => {
       cep.evalScript(code, result => {
-        if (result === 'EvalScript error.') return reject(new Error('O ExtendScript do Fluss não respondeu. Use ↻ ou reabra o painel.'));
+        if (result === 'EvalScript error.')
+          return reject(coded('FLUSS_SCRIPT_NOT_LOADED', 'O ExtendScript do Fluss não respondeu. Use ↻ ou reabra o painel.', 'função=' + fn + ' resposta=EvalScript error.'));
         let r;
-        try { r = JSON.parse(result); } catch (_) { return reject(new Error('Resposta inesperada do Premiere: ' + String(result).slice(0, 200))); }
+        try { r = JSON.parse(result); }
+        catch (_) { return reject(coded('FLUSS_SCRIPT_BAD_REPLY', 'Resposta inesperada do Premiere: ' + String(result).slice(0, 200), 'função=' + fn + ' resposta=' + String(result).slice(0, 160))); }
         resolve(r);
       });
     });
   }
-  const call = (fn, arg) => evalJSX(`Fluss.${fn}(${arg === undefined ? '' : JSON.stringify(arg)})`);
+  const call = (fn, arg) => evalJSX(`Fluss.${fn}(${arg === undefined ? '' : JSON.stringify(arg)})`, fn);
   async function must(fn, arg) {
     const r = await call(fn, arg);
-    if (r && r.error) throw new Error(r.error);
+    if (r && r.error) throw scriptError(fn, r);
     return r;
   }
 
@@ -89,8 +110,10 @@
     if (process.platform !== 'win32') return null;
     const args = ['-NoProfile', '-STA', '-ExecutionPolicy', 'Bypass', '-File', path.join(root, 'cep', 'keys.ps1')];
     const p = childProcess.spawn('powershell.exe', args, { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
-    const a = { p, waiters: [], buf: '' };
+    const a = { p, waiters: [], buf: '', stderr: '' };
     p.stdout.setEncoding('utf8');
+    // O fim do stderr vai na causa se o ajudante fechar.
+    if (p.stderr && typeof p.stderr.on === 'function') p.stderr.on('data', d => { a.stderr = (a.stderr + String(d)).slice(-300); });
     p.stdout.on('data', d => {
       a.buf += d;
       let i;
@@ -101,31 +124,39 @@
         if (w) w(line);
       }
     });
-    const gone = () => {
+    const gone = (code, cause) => {
       if (agent === a) agent = null;
-      a.waiters.splice(0).forEach(w => w('{"ok":false,"error":"O ajudante do Premiere fechou. Aplique de novo."}'));
+      const reply = JSON.stringify({ ok: false, code, error: 'O ajudante do Premiere fechou. Aplique de novo.', cause });
+      a.waiters.splice(0).forEach(w => w(reply));
     };
-    p.on('exit', gone);
-    p.on('error', gone);
+    p.on('exit', (exit, signal) => gone('FLUSS_AGENT_CLOSED', 'saída=' + exit + (signal ? ' sinal=' + signal : '') + (a.stderr ? ' stderr=' + a.stderr.trim() : '')));
+    p.on('error', err => gone('FLUSS_AGENT_START_FAILED', String(err && err.message || err)));
     agent = a;
     return a;
   }
   // extra: campos do pedido (ex.: expect, waitMs). soft: devolve a resposta com ok:false em vez de falhar.
   function keys(action, extra, soft) {
-    if (process.platform !== 'win32') return Promise.reject(new Error('Por enquanto o Colar atributos automático só existe no Windows.'));
+    if (process.platform !== 'win32')
+      return Promise.reject(coded('FLUSS_NOT_WINDOWS', 'Por enquanto o Colar atributos automático só existe no Windows.', 'plataforma=' + process.platform + ' ação=' + action));
     const a = agent || startAgent();
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
         // Sem resposta: o ajudante pode estar travado; o proximo Aplicar abre outro.
         try { a.p.kill(); } catch (_) {}
-        reject(new Error('O ajudante do Premiere não respondeu.'));
+        reject(coded('FLUSS_AGENT_TIMEOUT', 'O ajudante do Premiere não respondeu.', 'ação=' + action + ' espera=15000ms'));
       }, 15000);
       a.waiters.push(line => {
         clearTimeout(timer);
         let r = null;
         try { r = JSON.parse(line); } catch (_) {}
-        if (r && (r.ok || (soft && r.reason))) resolve(r);
-        else reject(new Error((r && r.error) || 'O comando do Premiere falhou.'));
+        if (r && (r.ok || (soft && r.reason))) return resolve(r);
+        if (!r) return reject(coded('FLUSS_AGENT_BAD_REPLY', 'O ajudante do Premiere respondeu algo inesperado.', 'ação=' + action + ' resposta=' + String(line).slice(0, 160)));
+        // Código do ajudante (keys.ps1); a linha e o tipo só numa exceção do PowerShell sem código próprio.
+        const code = codes.valid(r.code) ? r.code : codes.agentCode(action);
+        const own = !/^FLUSS_AGENT_ERROR_IN_/.test(code);
+        reject(coded(code, r.error || 'O comando do Premiere ' + action + ' falhou.', 'ação=' + (r.action || action) +
+          (!own && r.line ? ' linha=' + r.line : '') + (!own && r.type ? ' tipo=' + r.type : '') + (r.reason ? ' motivo=' + r.reason : '') +
+          (r.cause ? ' ' + r.cause : '') + (r.ms !== undefined ? ' ms=' + r.ms : '') + ' erro=' + (r.error || '')));
       });
       const key = settings().timelineKey;
       a.p.stdin.write(JSON.stringify(Object.assign({ action, timelineKey: action === 'focus' && key ? String(key) : '' }, extra || {})) + '\n');
@@ -152,11 +183,13 @@
     try { same = fs.statSync(SILENCE).size === fs.statSync(SILENCE_SRC).size; } catch (_) {}
     if (!same && fs.existsSync(SILENCE_SRC)) fs.copyFileSync(SILENCE_SRC, SILENCE);
   }
-  function templateXml() {
+  // stamp: número de versão do projeto a gravar no modelo (Premiere 23 a 25; veja "Versão do projeto" abaixo).
+  function templateXml(stamp = null) {
     const mtime = fs.statSync(TEMPLATE).mtimeMs;
-    if (!templateCache || templateCache.mtime !== mtime) {
+    if (!templateCache || templateCache.mtime !== mtime || templateCache.stamp !== stamp) {
       ensureSilence();
-      templateCache = { mtime, xml: helper.relinkMedia(helper.load(TEMPLATE), 'silencio-estereo.wav', SILENCE).xml };
+      const xml = helper.relinkMedia(helper.load(TEMPLATE), 'silencio-estereo.wav', SILENCE).xml;
+      templateCache = { mtime, stamp, xml: stamp ? helper.withProjectVersion(xml, stamp) : xml };
     }
     return templateCache.xml;
   }
@@ -176,11 +209,38 @@
   let warm = { state: 'idle', files: {} }, warming = null, lastWarmCheck = 0;
   const PROJECT_STABLE_MS = 15000, WARM_MAX_BYTES = 2 * 1024 * 1024;
   let project = { path: null, since: 0 };
-  // O projeto-modelo foi gravado no Premiere 26, e uma versão mais antiga não importa projeto de versão mais nova.
-  // Abaixo do 26 (23 a 25, sem testes feitos), a aplicação vai sempre pelo Substituir, que parte da exportação da
-  // própria sequência do usuário (na versão dele), e o pré-aquecimento (que importa o modelo) não roda.
+  // ---------- Versão do projeto (Premiere 23 a 25) ----------
+  // O projeto-modelo foi gravado no Premiere 26, e uma versão mais antiga recusa importar projeto de versão mais nova
+  // pelo número do cabeçalho. Abaixo do 26 o modelo é gravado com o número da versão de quem usa, e o Fluss funciona
+  // igual ao 26 (Colar atributos, Substituir e pré-aquecimento). O número vem, em ordem:
+  //   1. da exportação da sequência (modo Substituir): é exatamente o desta versão do Premiere;
+  //   2. do cabeçalho do projeto aberto: gravado por esta versão ou por uma anterior, então ela importa esse número.
+  // Sem nenhum dos dois (projeto que não dá para ler), a aplicação vai pelo Substituir e aprende o número com ela.
+  // Se esta versão recusar o modelo regravado (importação ou conferência do clipe-modelo falham, antes de tocar no
+  // seu clipe), a aplicação segue pelo Substituir na mesma hora e o modelo não é mais usado na sessão.
   const TEMPLATE_PREMIERE = 26;
   const olderThanTemplate = v => !!v && v.major < TEMPLATE_PREMIERE;
+  let versions = { template: null, exported: null, project: null, projectKey: '', rejected: null };
+  function templateVersion() {
+    if (versions.template === null) versions.template = helper.fileProjectVersion(TEMPLATE);
+    return versions.template;
+  }
+  function openProjectVersion() {
+    if (!project.path) return null;
+    let key = project.path;
+    try { key += '|' + fs.statSync(project.path).mtimeMs; } catch (_) { return null; }
+    if (versions.projectKey !== key) versions = Object.assign({}, versions, { projectKey: key, project: helper.fileProjectVersion(project.path) });
+    return versions.project;
+  }
+  // { use: usar o modelo, stamp: número a gravar nele (null = como está), why: para o relatório }
+  function templatePlan(premiere) {
+    if (!olderThanTemplate(premiere)) return { use: true, stamp: null, why: '' };
+    if (versions.rejected) return { use: false, stamp: null, why: 'modelo recusado nesta sessão (' + versions.rejected + ')' };
+    const own = templateVersion(), host = versions.exported || openProjectVersion();
+    if (!own) return { use: false, stamp: null, why: 'versão do modelo ilegível' };
+    if (!host) return { use: false, stamp: null, why: 'versão do projeto desconhecida' };
+    return { use: true, stamp: host < own ? host : null, why: 'projeto v' + host + (versions.exported ? ' (exportação)' : ' (projeto aberto)') };
+  }
   let versionCache = null;
   function premiereVersion() {
     if (versionCache) return Promise.resolve(versionCache);
@@ -221,13 +281,15 @@
     if (settings().warmup === false || busy || warm.state === 'failed') return warm;
     if (warm.files.paste && warm.files.replace) return warm;
     if (!fs.existsSync(TEMPLATE)) return warm;
-    if (olderThanTemplate(await premiereVersion())) return Object.assign({}, warm, { waiting: 'Premiere anterior ao 26' });
     // O mouse entra e sai do painel o tempo todo: no máximo uma consulta a cada 3 s.
     const retryMs = Number.isFinite(settings().warmupRetryMs) ? settings().warmupRetryMs : 3000;
     if (Date.now() - lastWarmCheck < retryMs) return warm;
     lastWarmCheck = Date.now();
     await watchProject();
     if (!settled()) return Object.assign({}, warm, { waiting: project.path ? 'projeto aberto há pouco tempo' : 'nenhum projeto aberto' });
+    // Premiere 23 a 25: o modelo vai com o número de versão do projeto de quem usa (veja "Versão do projeto").
+    const tp = templatePlan(await premiereVersion());
+    if (!tp.use) return Object.assign({}, warm, { waiting: tp.why });
     // Qual arquivo a próxima aplicação vai importar, pelo clipe selecionado agora.
     const before = await call('read').catch(() => null);
     if (!before || before.error) return Object.assign({}, warm, { waiting: 'nenhum clipe selecionado' });
@@ -238,22 +300,29 @@
     if (warm.files[which] || busy) return warm;
     warm = Object.assign({}, warm, { state: 'running', which });
     try {
-      const xml = templateXml(), info = helper.inspect(xml);
+      const xml = templateXml(tp.stamp), info = helper.inspect(xml);
       const file = which === 'replace' ? REPLACE_FILE : HELPER_FILE;
       const sequenceId = which === 'replace' ? REPLACE_ID : info.sequenceId;
       fs.mkdirSync(path.dirname(file), { recursive: true });
       // O arquivo volta a ser o modelo (pequeno): o do Substituir pode ter ficado com a cópia da última aplicação.
       helper.save(file, which === 'replace' ? xml.split(info.sequenceId).join(REPLACE_ID) : xml, { overwrite: true });
-      if (fs.statSync(file).size > WARM_MAX_BYTES) throw new Error('Arquivo auxiliar grande demais para o aquecimento: ' + path.basename(file));
+      if (fs.statSync(file).size > WARM_MAX_BYTES)
+        throw coded('FLUSS_WARMUP_FILE_TOO_BIG', 'Arquivo auxiliar grande demais para o aquecimento: ' + path.basename(file), 'bytes=' + fs.statSync(file).size + ' limite=' + WARM_MAX_BYTES);
       try { fs.unlinkSync(OLD_WARM_PROJECT); } catch (_) {}
       const r = await call('warmFile', { file, sequenceId });
-      if (r && r.error) throw new Error(r.error);
+      if (r && r.error) throw scriptError('warmFile', r);
       if (r && r.unsupported) { warm = Object.assign({}, warm, { state: 'failed', error: 'Premiere sem desfazer por script' }); return warm; }
+      // Com o número de versão regravado, uma importação vazia pode ser esta versão recusando o modelo: não insiste.
+      if (r && r.imported === false && tp.stamp) { warm = Object.assign({}, warm, { state: 'failed', error: 'modelo v' + tp.stamp + ' não importou' }); return warm; }
       if (r && (r.waiting || r.imported === false)) { warm = Object.assign({}, warm, { state: 'idle' }); return warm; }
       warm = { state: 'done', which, files: Object.assign({}, warm.files, { [which]: true }), ms: r && r.ms, retried: r && r.retried, skipped: r && r.skipped };
     } catch (err) {
-      // Sem aquecimento, a primeira aplicação só fica mais lenta: não tenta de novo nesta sessão.
+      // Sem aquecimento, a primeira aplicação só fica mais lenta: não tenta de novo nesta sessão. Fica no registro de
+      // erros: um aquecimento que não desfez pode ter deixado uma sequência "Fluss Modelo" no projeto.
       warm = Object.assign({}, warm, { state: 'failed', error: String(err && err.message || err) });
+      const premiere = versionCache ? 'Premiere ' + versionCache.text + ' · ' : '';
+      const e = errorLog.fromError(err);
+      errorLog.record(ERRORS_FILE, errorLog.line({ code: e.code, cause: e.cause + ' · ' + premiere + 'arquivo=' + which, message: warm.error, measurement: null, extra: { fluss: version, where: 'warmup' } }));
     }
     return warm;
   }
@@ -282,48 +351,102 @@
     const parts = planner.partsOf(before);
     const items = ['video', 'audio'].filter(k => parts[k] && parts[k].trackIndex >= 0)
       .map(k => ({ kind: k, nodeId: parts[k].nodeId, trackIndex: parts[k].trackIndex, clipIndex: parts[k].clipIndex }));
-    if (!items.length) return { kind: 'skip' };
+    if (!items.length) return { kind: 'skip', why: 'noitems', code: 'FLUSS_CLIP_TRACK_UNKNOWN' };
     const req = extra => Object.assign({ sequenceId: before.sequenceId, items }, extra);
     // Os ids dos itens de painel mudam entre sessões: procura pelo texto a cada aplicação. Roda no ajudante ao mesmo
     // tempo que a leitura do clipe no Premiere (são processos diferentes).
     // Tempo da agulha pela leitura que o Aplicar já fez: ler o clipe e mover a agulha vão numa chamada só.
     const t = probe.probeTime(probe.fromRead(before));
-    if (!t) return { kind: 'skip' };
-    const finding = keys('menufind', { names: probe.EFFECT_CONTROLS_NAMES }).catch(() => ({}));
+    if (!t) return { kind: 'skip', why: 'notime', code: 'FLUSS_NO_PROBE_TIME' };
+    // Erro do ajudante (Premiere não achado, tecla presa...) fica guardado e sobe com o próprio código.
+    const finding = keys('menufind', { names: probe.EFFECT_CONTROLS_NAMES }).catch(error => ({ error }));
     const s1 = await must('probeState', req({ setCti: t }));
     const restoreCti = () => { call('probeState', req({ setCti: s1.ctiBefore, skipParts: true })).catch(() => {}); };
     const f = await finding;
     lap('ler');
-    if (s1.activeSequenceId !== before.sequenceId) return { kind: 'skip' };
+    if (s1.activeSequenceId !== before.sequenceId) return { kind: 'skip', why: 'othersequence', code: 'FLUSS_NOT_IN_TIMELINE' };
+    if (f && f.error) { restoreCti(); throw f.error; }
     const effectControlsId = f && f.id ? f.id : 0;
     if (!effectControlsId) { restoreCti(); return { kind: 'nomenu' }; }
-    let result = { kind: 'none' };
+    // Para o relatório de erros: o item de menu achado, o histórico antes/depois e quantas partes foram lidas.
+    const seen = { menu: effectControlsId, parts: (s1.parts || []).filter(Boolean).length };
+    let result = Object.assign({ kind: 'none', why: 'nopaste' }, seen);
+    // A colagem é vista de dois jeitos: o contador do histórico (QE, sem documentação: pode não existir ou não contar
+    // em alguma versão) e o próprio clipe, lido antes e depois. Basta um dos dois mudar.
+    const counted = (a, b) => typeof a.undo === 'number' && typeof b.undo === 'number';
+    const moved = (a, b) => counted(a, b) && b.undo !== a.undo;
+    // Desfaz até o clipe voltar ao estado `base` e, com o contador funcionando, até o histórico voltar também (o
+    // Premiere às vezes conta a colagem como 2 passos). Sem o contador, só pelo clipe: um passo por vez, para não
+    // desfazer nada além do que o Fluss fez. Pelo QE, na mesma chamada da leitura; sem ele, pelo menu Edit › Undo.
+    async function undoTo(base, now, max) {
+      const back = s => probe.restored(base, s) && (!counted(base, s) || s.undo <= base.undo);
+      for (let i = 0; i < max && !back(now); i++) {
+        now = await must('probeState', req({ undo: true }));
+        if (now.undoUnsupported) { await keys('menu', { ids: [probe.MENU.undo] }); now = await must('probeState', req()); }
+      }
+      return now;
+    }
+    const undoFailed = (cause) => Object.assign(new Error('A leitura da seleção do Effect Controls mudou o clipe e não consegui desfazer. Confira o clipe e use Ctrl+Z no Premiere; nada mais foi feito.'),
+      { fatal: true, code: 'FLUSS_SELECTION_UNDO_FAILED', cause });
+    let header = false;
     try {
       await keys('menu', { ids: [effectControlsId, probe.MENU.copy, probe.MENU.paste] });
       lap('copiarColar');
-      let s2 = await must('probeState', req());
-      for (let i = 0; i < 5 && s2.undo === s1.undo; i++) { await sleep(40); s2 = await must('probeState', req()); }
-      if (s2.undo === s1.undo) return result; // nada foi colado: nada selecionado
-      result = probe.diff(s1, s2);
-      lap('conferir');
-      // Desfaz até o histórico e o clipe voltarem ao que eram (o Premiere às vezes conta a colagem como 2 passos).
-      let s3 = s2;
-      for (let i = 0; i < 3 && !(s3.undo <= s1.undo && probe.restored(s1, s3)); i++) {
-        // Desfaz pelo QE na mesma chamada da leitura; sem ele, pelo menu Edit › Undo.
-        s3 = await must('probeState', req({ undo: true }));
-        if (s3.undoUnsupported) {
-          await keys('menu', { ids: [probe.MENU.undo] });
-          s3 = await must('probeState', req());
-        }
+      let s2 = await must('probeState', req()), found = probe.diff(s1, s2);
+      for (let i = 0; i < 5 && !moved(s1, s2) && found.kind === 'none'; i++) { await sleep(40); s2 = await must('probeState', req()); found = probe.diff(s1, s2); }
+      seen.counter = moved(s1, s2) ? 'mudou' : counted(s1, s2) ? 'parado' : 'ausente';
+      result = Object.assign(result, seen, { undo: [s1.undo, s2.undo] });
+      if (!moved(s1, s2) && found.kind === 'none') {
+        // Nada mudou no clipe. Com o contador parado, nada foi colado: nada selecionado. Sem o contador não dá para
+        // saber se um cabeçalho de efeito foi colado sobre ele mesmo: confere com os marcadores.
+        header = seen.counter === 'ausente';
+      } else {
+        result = Object.assign(found, seen, { undo: [s1.undo, s2.undo] }, found.kind === 'none' ? { why: 'unchanged' } : {});
+        lap('conferir');
+        const s3 = await undoTo(s1, s2, 3);
+        lap('desfazer');
+        if (!probe.restored(s1, s3)) throw undoFailed('histórico ' + s1.undo + '→' + s2.undo + '→' + s3.undo + (s3.undoUnsupported ? ' desfazer pelo menu' : ' desfazer pelo QE'));
+        // Colou e nada mudou: um cabeçalho de efeito fixo (Motion, Opacity, Volume) colado sobre ele mesmo.
+        header = result.kind === 'none';
       }
-      lap('desfazer');
-      if (!probe.restored(s1, s3))
-        throw Object.assign(new Error('A leitura da seleção do Effect Controls mudou o clipe e não consegui desfazer. Confira o clipe e use Ctrl+Z no Premiere; nada mais foi feito.'), { fatal: true });
+      if (header) result = Object.assign(await headerPass(s1, t, result), seen);
     } finally {
       // Agulha de volta sem esperar a resposta: as chamadas ao ExtendScript rodam em ordem, a próxima vem depois.
       restoreCti();
     }
     return result;
+
+    // Cabeçalho de efeito: marcadores nas propriedades animadas, Colar de novo (a área de transferência ainda tem o
+    // efeito copiado), e as propriedades que perderam o marcador são as do efeito selecionado. Veja selection-probe.
+    async function headerPass(s1, probeTicks, first) {
+      const at = probe.markTime(s1, probeTicks);
+      if (!at) return Object.assign({}, first, { header: 'semtempo' });
+      const sM = await must('probeMark', req({ ticks: at }));
+      const marks = probe.marked(sM, at);
+      let out = Object.assign({}, first, { header: 'sem marcador' });
+      let now = sM;
+      try {
+        if (!marks.length) return out;
+        lap('marcar');
+        await keys('menu', { ids: [effectControlsId, probe.MENU.paste] });
+        let sP = await must('probeState', req()), gone = probe.unmarked(sM, sP, at);
+        for (let i = 0; i < 5 && !moved(sM, sP) && gone.kind === 'none'; i++) { await sleep(40); sP = await must('probeState', req()); gone = probe.unmarked(sM, sP, at); }
+        now = sP;
+        out = gone.kind === 'keyframes' ? Object.assign({}, first, gone, { why: undefined, header: 'efeito' })
+          : gone.kind === 'other' ? Object.assign({}, first, { kind: 'other', header: 'outra mudança' })
+          : Object.assign({}, first, { header: moved(sM, sP) ? 'efeito sem animação' : 'nada colado' });
+        lap('colarDeNovo');
+        // Desfaz a colagem (volta ao estado com marcadores).
+        if (moved(sM, sP) || gone.kind !== 'none') now = await undoTo(sM, sP, 3);
+      } finally {
+        // Tira os marcadores: pelo histórico, se o Premiere registrou (o contador andou ao pôr), senão pelo script.
+        if (probe.restored(sM, now) && counted(s1, sM) && sM.undo > s1.undo) now = await undoTo(s1, now, sM.undo - s1.undo + 1);
+        if (!probe.restored(s1, now)) now = await must('probeMark', req({ ticks: at, remove: true }));
+        lap('desfazer');
+      }
+      if (!probe.restored(s1, now)) throw undoFailed('marcadores: histórico ' + s1.undo + '→' + sM.undo + '→' + now.undo + ' marcados=' + marks.length);
+      return out;
+    }
   }
 
   // Chamada com a etapa 'plan' do Aplicar ainda aberta.
@@ -346,13 +469,17 @@
     timing.end();
     timing.begin('model_build');
     const exported = helper.load(EXPORT_FILE);
+    // O número de versão da exportação é exatamente o deste Premiere: vale para o modelo nas próximas aplicações.
+    const exportedVersion = helper.projectVersion(exported);
+    if (exportedVersion) versions = Object.assign({}, versions, { exported: exportedVersion });
     try { fs.unlinkSync(EXPORT_FILE); } catch (_) {}
     const built = replacer.build(exported, rp.target, bezier, { newId: REPLACE_ID, name, only: rp.only });
     timing.setMetadata({ chosenProperties: rp.only ? rp.only.length : 'todas', exportedMB: +(exported.length / 1e6).toFixed(1), sourceMB: +(built.xml.length / 1e6).toFixed(2) });
     // A cópia leva só o clipe e o que ele usa; passa disso só com efeitos que guardam muitos dados (ex.: Warp
     // Stabilizer já analisado). Importar um arquivo enorme trava o Premiere: melhor recusar.
     if (built.xml.length > REPLACE_MAX_BYTES)
-      throw Object.assign(new Error('Este clipe tem efeitos com dados demais para a curva ser aplicada com segurança.'), { refused: true });
+      throw Object.assign(new Error('Este clipe tem efeitos com dados demais para a curva ser aplicada com segurança.'), { refused: true, code: 'FLUSS_REPLACE_TOO_BIG',
+        cause: 'cópia=' + (built.xml.length / 1e6).toFixed(1) + 'MB limite=' + REPLACE_MAX_BYTES / 1e6 + 'MB exportado=' + (exported.length / 1e6).toFixed(1) + 'MB' });
     timing.end();
     timing.begin('model_write');
     await saveHelper(REPLACE_FILE, built.xml);
@@ -367,7 +494,7 @@
 
     timing.begin('verify_helper');
     const check = planner.verifyReplaceSource(full, source);
-    if (!check.ok) throw new Error('A cópia do clipe não ficou igual ao original; nada foi trocado.\n' + check.problems.slice(0, 4).join('\n'));
+    if (!check.ok) throw coded('FLUSS_SOURCE_MISMATCH', 'A cópia do clipe não ficou igual ao original; nada foi trocado.\n' + check.problems.slice(0, 4).join('\n'), check.problems.slice(0, 8).join(' | '));
     timing.end();
 
     // Copiar: confere na área de transferência que saiu um clipe da timeline com o nome do seu clipe (a fonte
@@ -377,19 +504,22 @@
     const expect = rp.target.video ? xmlText(before.clip) : '';
     let copied = await keys('copy', { expect, waitMs: 500 }, true);
     if (!copied.ok) {
+      const first = copied.reason;
       timing.setMetadata({ copyRetry: copied.reason });
       // Foco na timeline: troca de sequência por script (vai à sua e volta à cópia), que leva o foco para a Timeline.
       await keys('focus', { sequence: name });
       await must('toTarget', { sequenceId: before.sequenceId, items: [], open: true });
       await must('toTarget', { sequenceId: source.sequenceId, items: source.sourceItems, open: true });
       copied = await keys('copy', { expect, waitMs: 3000 }, true);
-      if (!copied.ok) throw new Error('O Copiar não pegou o clipe da cópia; nada foi trocado. Clique na timeline e aplique de novo.');
+      if (!copied.ok) throw copied.reason === 'wrong'
+        ? coded('FLUSS_COPY_SOURCE_WRONG', 'O Copiar pegou outra coisa, não o clipe da cópia; nada foi trocado. Clique na timeline e aplique de novo.', 'tentativa1=' + first + ' tentativa2=wrong ms=' + copied.ms)
+        : coded('FLUSS_COPY_SOURCE_NOTHING', 'O Copiar não pegou o clipe da cópia; nada foi trocado. Clique na timeline e aplique de novo.', 'tentativa1=' + first + ' tentativa2=' + copied.reason + ' ms=' + copied.ms);
     }
     timing.end({ workerMs: copied.ms });
 
     timing.begin('to_target');
     const prep = await must('preparePaste', { sequenceId: before.sequenceId, items, startTicks: rp.startTicks, helperSequenceId: source.sequenceId, dropHelper });
-    if (prep.sequenceId !== before.sequenceId) throw new Error('A sua sequência não ficou ativa; nada foi trocado.');
+    if (prep.sequenceId !== before.sequenceId) throw coded('FLUSS_TARGET_NOT_ACTIVE', 'A sua sequência não ficou ativa; nada foi trocado.', 'função=preparePaste ativa=' + (prep.sequenceId ? 'outra' : 'nenhuma'));
     timing.end();
     if (prep.steps) timing.setMetadata({ prepareSteps: prep.steps });
 
@@ -407,10 +537,13 @@
       if (state.sequences !== prep.sequences) {
         // Foi para o painel Project (duplicou algo): desfaz.
         await keys('undo');
-        throw new Error('O Colar foi para outro painel e foi desfeito; seu clipe não mudou. Clique na timeline e aplique de novo.');
+        throw coded('FLUSS_PASTE_WENT_ELSEWHERE', 'O Colar foi para outro painel e foi desfeito; seu clipe não mudou. Clique na timeline e aplique de novo.',
+          'sequências ' + prep.sequences + '→' + state.sequences + ' trocados=' + state.replaced + '/' + items.length);
       }
-      if (state.replaced === 0) throw new Error('O Colar não chegou à timeline; seu clipe não mudou. Clique na timeline e aplique de novo.');
-      if (state.replaced !== items.length) throw new Error('Só parte do clipe foi trocada. Use Ctrl+Z no Premiere.');
+      if (state.replaced === 0) throw coded('FLUSS_PASTE_MISSED_TIMELINE', 'O Colar não chegou à timeline; seu clipe não mudou. Clique na timeline e aplique de novo.',
+        'trocados=0/' + items.length + ' espera=' + (Date.now() - t0) + 'ms');
+      if (state.replaced !== items.length) throw coded('FLUSS_PASTE_PARTIAL', 'Só parte do clipe foi trocada. Use Ctrl+Z no Premiere.',
+        'trocados=' + state.replaced + '/' + items.length + ' partes=' + items.map(i => i.kind).join('+'));
       timing.end({ workerMs: pasted.ms });
     } finally {
       const fresh = state && state.replaced === items.length ? state.items : null;
@@ -425,16 +558,17 @@
     const finalCheck = (async () => {
       try {
         timing.begin('read_result');
-        const read = await call('readClip', after);
+        const read = await must('readClip', after);
         timing.end();
         timing.begin('verify_result');
         const v = planner.verifyReplace(full, read);
         timing.end({ ok: v.ok });
-        if (!v.ok) return finish({ ok: false, message: 'O clipe foi trocado, mas algo além da curva mudou. Use Ctrl+Z no Premiere.\n' + v.problems.slice(0, 4).join('\n') }, 'verify_result');
+        if (!v.ok) return finish({ ok: false, message: 'O clipe foi trocado, mas algo além da curva mudou. Use Ctrl+Z no Premiere.\n' + v.problems.slice(0, 4).join('\n'),
+          code: 'FLUSS_REPLACE_RESULT_MISMATCH', cause: v.problems.slice(0, 8).join(' | ') }, 'verify_result');
         return finish({ ok: true, message: 'Curva aplicada em ' + names + (fromSelection ? ' (seleção do Effect Controls)' : '') + ' · ' + before.clip + ', clipe substituído; keyframes e valores conferidos. Ctrl+Z desfaz.', target: planner.describe(read, only) });
       } catch (err) {
         timing.end({ ok: false });
-        return finish({ ok: false, message: 'O clipe foi trocado, mas a conferência falhou: ' + String(err && err.message || err) + '\nConfira o clipe; Ctrl+Z desfaz.' });
+        return finish({ ok: false, message: 'O clipe foi trocado, mas a conferência falhou: ' + String(err && err.message || err) + '\nConfira o clipe; Ctrl+Z desfaz.', ...errorLog.fromError(err) });
       } finally {
         busy = false;
       }
@@ -453,7 +587,11 @@
       // Aquecimento em andamento: a aplicação espera ele terminar (usa o mesmo arquivo).
       if (warming) await warming.catch(() => {});
       if (busy) return { ok: false, message: 'Já estou aplicando uma curva.' };
-      if (!fs.existsSync(TEMPLATE)) return { ok: false, message: 'Falta o projeto-modelo: template\\FlussModelo.prproj (veja o README).' };
+      if (!fs.existsSync(TEMPLATE)) {
+        const message = 'Falta o projeto-modelo: template\\FlussModelo.prproj (veja o README).';
+        errorLog.record(ERRORS_FILE, errorLog.line({ code: 'FLUSS_TEMPLATE_MISSING', message, measurement: null, extra: { fluss: version } }));
+        return { ok: false, message };
+      }
       busy = true;
       let target = null, inBackground = false;
       const timing = profiler.createMeasurement({ metadata: {
@@ -461,33 +599,46 @@
       } });
       const finish = (response, failedStage) => {
         const measurement = timing.finish(response.ok, failedStage);
+        if (!response.ok) errorLog.record(ERRORS_FILE, errorLog.line({ code: response.code, cause: response.cause, message: response.message, measurement, extra: { fluss: version } }));
         const storage = profiler.saveMeasurement(path.join(dataDir, 'measurements', 'apply-timings.json'), measurement);
         return { ...response, measurement: { ...measurement, ...storage },
           message: response.message + '\n' + profiler.formatMeasurement(measurement) +
             '\nRegistro da medição: ' + storage.recordingMs.toFixed(1) + ' ms' + (storage.saved ? '' : ' (não foi salvo)') };
       };
       try {
-        const version = await premiereVersion(), older = olderThanTemplate(version);
-        if (version) timing.setMetadata({ premiere: version.text });
+        const premiere = await premiereVersion(), older = olderThanTemplate(premiere);
+        if (premiere) timing.setMetadata({ premiere: premiere.text });
         timing.begin('read_target');
         const before = await call('read');
         timing.end();
+        if (!before) throw coded('FLUSS_READ_EMPTY', 'Não foi possível ler o clipe.', 'função=read resposta=' + JSON.stringify(before), { stage: 'read_target' });
+        if (before.error) throw Object.assign(scriptError('read', before), { stage: 'read_target' });
         // Propriedade(s) selecionada(s) no Effect Controls: recebem a curva no lugar da escolha do painel.
         let chosen = only, fromSelection = false;
         if (before && !before.error && settings().detectSelection !== false) {
           timing.begin('detect');
           const found = await detectSelection(before);
           timing.end();
-          timing.setMetadata({ detected: found.kind, detectSteps: found.steps });
+          timing.setMetadata({ detected: found.kind, detectSteps: found.steps, detectWhy: found.why, detectUndo: found.undo, detectMenu: found.menu, detectParts: found.parts, detectCounter: found.counter, detectHeader: found.header });
           const animated = new Set(planner.animatedProperties(before).map(p => p.id));
           const ids = (found.ids || []).filter(id => animated.has(id));
           // Só as propriedades selecionadas recebem a curva: sem seleção reconhecida, nada muda.
           if (!ids.length) {
             const message = found.kind === 'nomenu' ? 'Não achei Window › Effect Controls no menu do Premiere (idioma sem suporte?). Nada foi mudado.'
+              : found.why === 'notime' ? 'Não achei um tempo sem keyframe dentro do clipe para ler a seleção do Effect Controls.'
+              : found.why === 'noitems' ? 'Não achei a trilha do clipe na sequência.'
               : found.kind === 'skip' ? 'Selecione o clipe na timeline da sua sequência.'
+              : found.header === 'efeito sem animação' ? 'O efeito selecionado no Effect Controls não tem keyframes.'
               : (found.ids && found.ids.length ? 'Os keyframes selecionados não podem receber curva.'
                 : 'Selecione no Effect Controls os keyframes que vão receber a curva.');
-            throw Object.assign(new Error(message), { refused: true });
+            const code = found.code ? found.code : found.kind === 'nomenu' ? 'FLUSS_NO_EFFECT_CONTROLS_MENU'
+              : found.header === 'efeito sem animação' ? 'FLUSS_SELECTION_EFFECT_NOT_ANIMATED'
+              : found.ids && found.ids.length ? 'FLUSS_SELECTION_NOT_ANIMATED' : found.kind === 'other' ? 'FLUSS_SELECTION_OTHER'
+              : found.why === 'unchanged' ? 'FLUSS_SELECTION_UNCHANGED' : 'FLUSS_SELECTION_NOT_PASTED';
+            // O que a leitura viu (ids são efeito|propriedade, sem nomes de clipe).
+            const cause = 'resultado=' + found.kind + (found.why ? ' motivo=' + found.why : '') + (found.ids && found.ids.length ? ' selecionados=' + found.ids.join(',') : '') +
+              ' animadas=' + animated.size + (found.undo ? ' histórico=' + found.undo.join('→') : '') + (found.counter ? ' contador=' + found.counter : '') + (found.header ? ' cabeçalho=' + found.header : '');
+            throw coded(code, message, cause, { refused: true, stage: 'detect' });
           }
           chosen = ids; fromSelection = true;
           // Nomes das propriedades (ex.: "Basic 3D › Swivel"), sem nome de clipe: para entender uma aplicação depois.
@@ -500,9 +651,14 @@
         let name = base;
         for (let n = 2; usedNames.has(name); n++) name = base + '-' + n;
         usedNames.add(name);
+        // Premiere 23 a 25: o modelo vai com o número de versão do projeto de quem usa (veja "Versão do projeto").
+        if (older) await watchProject();
+        const tp = templatePlan(premiere);
+        if (older) timing.setMetadata({ templateVersion: tp.use ? (tp.stamp || templateVersion()) : 'nenhum', templateWhy: tp.why });
         // Efeito nativo animado (Transform...) ou só parte das propriedades: Colar atributos duplicaria o efeito
-        // (ou colaria o efeito inteiro), então o clipe é substituído. Premiere anterior ao 26: sempre (veja acima).
-        if (older || planner.needsReplace(before, chosen)) {
+        // (ou colaria o efeito inteiro), então o clipe é substituído. Também sem o modelo (versão do projeto
+        // desconhecida, ou modelo recusado nesta sessão).
+        if (!tp.use || planner.needsReplace(before, chosen)) {
           timing.setMetadata({ mode: 'replace' });
           const r = await applyReplace(before, bezier, name, timing, finish, t => { target = t; }, chosen, fromSelection);
           if (r.check) inBackground = true;
@@ -514,7 +670,7 @@
         timing.end();
 
         timing.begin('template_read');
-        const previousCache = templateCache, xml = templateXml();
+        const previousCache = templateCache, xml = templateXml(tp.stamp);
         timing.setMetadata({ templateCacheHit: previousCache !== null && templateCache === previousCache });
         timing.end();
         timing.begin('model_build');
@@ -527,20 +683,42 @@
         timing.end();
 
         // Mesma chamada e mesma ordem do motor de referência.
-        timing.begin('import_helper');
         const parts = planner.partsOf(before), dur = d => ({ durationTicks: String(BigInt(d.endTicks) - BigInt(d.startTicks)) });
         const dropHelper = settings().dropHelper !== false;
-        const imported = await must('importHelper', { file, sequenceId: prepared.sequenceId, name, binName: BIN, removePrefix: PREFIX, cleanup: CLEANUP, dropHelper,
-          video: parts.video ? dur(parts.video) : null, audio: parts.audio ? dur(parts.audio) : null });
-        const helperParts = planner.partsOf(imported);
-        const helperItems = ['video', 'audio'].filter(k => parts[k]).map(k => ({ kind: k, nodeId: helperParts[k] && helperParts[k].nodeId }));
-        timing.end();
-        if (imported.steps) timing.setMetadata({ importSteps: imported.steps });
+        let imported, helperItems;
+        try {
+          timing.begin('import_helper');
+          imported = await must('importHelper', { file, sequenceId: prepared.sequenceId, name, binName: BIN, removePrefix: PREFIX, cleanup: CLEANUP, dropHelper,
+            video: parts.video ? dur(parts.video) : null, audio: parts.audio ? dur(parts.audio) : null });
+          const helperParts = planner.partsOf(imported);
+          helperItems = ['video', 'audio'].filter(k => parts[k]).map(k => ({ kind: k, nodeId: helperParts[k] && helperParts[k].nodeId }));
+          timing.end();
+          if (imported.steps) timing.setMetadata({ importSteps: imported.steps });
 
-        timing.begin('verify_helper');
-        const check = planner.verifyHelper(plan, imported);
-        if (!check.ok) throw new Error('O clipe-modelo não ficou igual ao seu clipe; nada foi colado.\n' + check.problems.slice(0, 4).join('\n'));
-        timing.end();
+          timing.begin('verify_helper');
+          const check = planner.verifyHelper(plan, imported);
+          if (!check.ok) throw coded('FLUSS_HELPER_MISMATCH', 'O clipe-modelo não ficou igual ao seu clipe; nada foi colado.\n' + check.problems.slice(0, 4).join('\n'), check.problems.slice(0, 8).join(' | '));
+          timing.end();
+        } catch (err) {
+          // Modelo com o número de versão regravado (Premiere 23 a 25) que esta versão não aceitou. Nada foi colado
+          // ainda: segue pelo Substituir na mesma aplicação, e o modelo não é mais usado nesta sessão. A falha fica
+          // no registro de erros, para saber o que o Premiere recusou.
+          if (!tp.stamp || (err && err.fatal)) throw err;
+          timing.end({ ok: false });
+          const e = errorLog.fromError(err);
+          versions = Object.assign({}, versions, { rejected: e.code || 'sem código' });
+          errorLog.record(ERRORS_FILE, errorLog.line({ code: 'FLUSS_TEMPLATE_VERSION_REJECTED',
+            message: 'O modelo com a versão de projeto v' + tp.stamp + ' não serviu; a aplicação seguiu pelo Substituir.',
+            cause: (e.code ? e.code + ' ' : '') + e.cause + ' · ' + String(err && err.message || err).split('\n')[0] + ' · Premiere ' + (premiere ? premiere.text : '?') + ' · ' + tp.why,
+            measurement: null, extra: { fluss: version, where: 'import_helper' } }));
+          timing.setMetadata({ mode: 'replace', templateFallback: e.code || 'sem código' });
+          const again = name + '-s';
+          usedNames.add(again);
+          timing.begin('plan');
+          const r = await applyReplace(before, bezier, again, timing, finish, t => { target = t; }, chosen, fromSelection);
+          if (r.check) inBackground = true;
+          return r;
+        }
 
         timing.begin('copy');
         // Confere que copiou exatamente o clipe-modelo (nome unico). Se o foco estava em outro painel, traz a
@@ -549,21 +727,22 @@
         const expect = parts.video ? name : '';
         let copied = await keys('copy', { expect, waitMs: 500 }, true);
         if (!copied.ok) {
+          const first = copied.reason;
           timing.setMetadata({ copyRetry: copied.reason });
           await keys('focus', { sequence: name });
           await must('toTarget', { sequenceId: target.sequenceId, items: [], open: true });
           await must('toTarget', { sequenceId: imported.sequenceId, items: helperItems, open: true });
           copied = await keys('copy', { expect, waitMs: 3000 }, true);
-          if (!copied.ok) throw new Error(copied.reason === 'wrong'
-            ? 'O Copiar pegou outra coisa, não o clipe-modelo; nada foi colado. Clique na timeline e aplique de novo.'
-            : 'O Copiar não chegou à timeline do Premiere; nada foi colado. Clique na timeline e aplique de novo.');
+          if (!copied.ok) throw copied.reason === 'wrong'
+            ? coded('FLUSS_COPY_HELPER_WRONG', 'O Copiar pegou outra coisa, não o clipe-modelo; nada foi colado. Clique na timeline e aplique de novo.', 'tentativa1=' + first + ' tentativa2=wrong ms=' + copied.ms)
+            : coded('FLUSS_COPY_HELPER_NOTHING', 'O Copiar não chegou à timeline do Premiere; nada foi colado. Clique na timeline e aplique de novo.', 'tentativa1=' + first + ' tentativa2=' + copied.reason + ' ms=' + copied.ms);
         }
         timing.end({ workerMs: copied.ms });
 
         timing.begin('to_target');
         // A auxiliar sai aqui, depois do Copiar conferido: o Premiere volta sozinho para a sua sequência.
         const now = await must('toTarget', Object.assign({ helperSequenceId: imported.sequenceId, dropHelper }, target));
-        if (now.sequenceId !== target.sequenceId) throw new Error('A sua sequência não ficou ativa; nada foi colado.');
+        if (now.sequenceId !== target.sequenceId) throw coded('FLUSS_TARGET_NOT_ACTIVE', 'A sua sequência não ficou ativa; nada foi colado.', 'função=toTarget ativa=' + (now.sequenceId ? 'outra' : 'nenhuma'));
         timing.end();
 
         timing.begin('paste');
@@ -579,21 +758,23 @@
         const finalCheck = (async () => {
           try {
             timing.begin('read_result');
-            const read = await call('readClip', target);
+            const read = await must('readClip', target);
             timing.end();
             if (read && read.activeSequenceId && read.activeSequenceId !== target.sequenceId)
-              return finish({ ok: false, message: 'A colagem pode ter ido para outra sequência aberta. Confira antes de usar Ctrl+Z: ele desfaz a última ação do Premiere.' }, 'read_result');
+              return finish({ ok: false, message: 'A colagem pode ter ido para outra sequência aberta. Confira antes de usar Ctrl+Z: ele desfaz a última ação do Premiere.',
+                code: 'FLUSS_RESULT_OTHER_SEQUENCE', cause: 'função=readClip ativa=outra' }, 'read_result');
             timing.begin('verify_result');
             const after = planner.verify(plan, read);
             timing.end({ ok: after.ok });
-            if (!after.ok) return finish({ ok: false, message: 'A colagem mudou mais do que a curva. Use Ctrl+Z no Premiere.\n' + after.problems.slice(0, 4).join('\n') }, 'verify_result');
+            if (!after.ok) return finish({ ok: false, message: 'A colagem mudou mais do que a curva. Use Ctrl+Z no Premiere.\n' + after.problems.slice(0, 4).join('\n'),
+              code: 'FLUSS_RESULT_MISMATCH', cause: after.problems.slice(0, 8).join(' | ') }, 'verify_result');
             timing.begin('describe_target');
             const description = planner.describe(read);
             timing.end();
             return finish({ ok: true, message: 'Atributos colados em ' + before.clip + '; keyframes e valores conferidos. Ctrl+Z desfaz.', target: description });
           } catch (err) {
             timing.end({ ok: false });
-            return finish({ ok: false, message: 'A curva foi colada, mas a conferência falhou: ' + String(err && err.message || err) + '\nConfira o clipe; Ctrl+Z desfaz.' });
+            return finish({ ok: false, message: 'A curva foi colada, mas a conferência falhou: ' + String(err && err.message || err) + '\nConfira o clipe; Ctrl+Z desfaz.', ...errorLog.fromError(err) });
           } finally {
             busy = false;
           }
@@ -606,7 +787,7 @@
           await call('select', target).catch(() => {});
           timing.end();
         }
-        return finish({ ok: false, message: String(err && err.message || err) });
+        return finish({ ok: false, message: String(err && err.message || err), ...errorLog.fromError(err) }, err && err.stage);
       } finally {
         if (!inBackground) busy = false;
       }

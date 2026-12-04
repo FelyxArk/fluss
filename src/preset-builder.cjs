@@ -9,6 +9,8 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const curve = require('./curve.js');
+// Erro com código (catálogo em src/error-codes.cjs).
+function fail(code, message) { throw Object.assign(new Error(message), { code }); }
 
 const TICKS_PER_SECOND = 254016000000;
 const DEFAULT_INFLUENCE = 1 / 6;
@@ -19,7 +21,7 @@ const cache = new Map();
 
 function template(effect) {
   const name = EFFECTS[effect];
-  if (!name) throw Error('Efeito sem modelo: ' + effect);
+  if (!name) fail('FLUSS_PRESET_UNKNOWN_EFFECT', 'Efeito sem modelo: ' + effect);
   if (!cache.has(name)) cache.set(name, {
     xml: fs.readFileSync(path.join(TEMPLATE_DIR, name + '.xml'), 'utf8'),
     meta: JSON.parse(fs.readFileSync(path.join(TEMPLATE_DIR, name + '.json'), 'utf8'))
@@ -29,7 +31,7 @@ function template(effect) {
 
 // Numero como o Premiere grava: inteiro termina em ".", demais com 17 digitos significativos.
 function num(v) {
-  if (!Number.isFinite(v)) throw Error('Valor nao finito: ' + v);
+  if (!Number.isFinite(v)) fail('FLUSS_PRESET_NOT_FINITE', 'Valor nao finito: ' + v);
   if (Object.is(v, -0)) v = 0;
   return Number.isInteger(v) ? v + '.' : String(Number(v.toPrecision(17)));
 }
@@ -44,23 +46,23 @@ function uuid() {
 const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 const ticks = v => {
   const s = String(v);
-  if (!/^-?\d{1,20}$/.test(s)) throw Error('Ticks invalidos: ' + v);
+  if (!/^-?\d{1,20}$/.test(s)) fail('FLUSS_PRESET_BAD_TICKS', 'Ticks invalidos: ' + v);
   return s;
 };
 
 // Valor estatico no formato do StartKeyframe, conforme o tipo de controle do parametro.
 function staticValue(param, value) {
   if (param.kind === 'point') {
-    if (!Array.isArray(value) || value.length !== 2) throw Error(`${param.name}: ponto precisa de [x, y].`);
+    if (!Array.isArray(value) || value.length !== 2) fail('FLUSS_PRESET_POINT_SHAPE', `${param.name}: ponto precisa de [x, y].`);
     return value.map(v => String(Number(Number(v).toPrecision(17)))).join(':');
   }
   if (param.controlType === 4) {
-    if (typeof value !== 'boolean') throw Error(`${param.name}: precisa ser true ou false.`);
+    if (typeof value !== 'boolean') fail('FLUSS_PRESET_NOT_BOOLEAN', `${param.name}: precisa ser true ou false.`);
     return String(value);
   }
-  if (typeof value !== 'number' || !Number.isFinite(value)) throw Error(`${param.name}: valor numerico invalido.`);
+  if (typeof value !== 'number' || !Number.isFinite(value)) fail('FLUSS_PRESET_NOT_NUMBER', `${param.name}: valor numerico invalido.`);
   if (param.controlType === 7 || param.controlType === 10) {
-    if (!Number.isInteger(value)) throw Error(`${param.name}: precisa ser inteiro.`);
+    if (!Number.isInteger(value)) fail('FLUSS_PRESET_NOT_INTEGER', `${param.name}: precisa ser inteiro.`);
     return String(value);
   }
   return num(value);
@@ -96,24 +98,24 @@ function pathLength(p0, out, inn, p1) {
 // Ponto:   ticks,x:y,5,0,velEntrada,inflEntrada,velSaida,inflSaida,5,4,tanEntX,tanEntY,tanSaiX,tanSaiY
 //          (velocidade ao longo do caminho, em unidades normalizadas por segundo)
 function keyframes(keys, curves, kind = 'scalar') {
-  if (!Array.isArray(keys) || keys.length < 2) throw Error('Sao necessarios pelo menos 2 keyframes.');
+  if (!Array.isArray(keys) || keys.length < 2) fail('FLUSS_TOO_FEW_KEYFRAMES', 'Sao necessarios pelo menos 2 keyframes.');
   const point = kind === 'point';
   const list = keys.map(k => {
     const value = point ? (Array.isArray(k.value) && k.value.length === 2 ? k.value.map(Number) : null) : Number(k.value);
-    if (point ? !value || !value.every(Number.isFinite) : !Number.isFinite(value)) throw Error('Valor de keyframe invalido.');
+    if (point ? !value || !value.every(Number.isFinite) : !Number.isFinite(value)) fail('FLUSS_KEYFRAME_VALUE_INVALID', 'Valor de keyframe invalido.');
     return { ticks: BigInt(ticks(k.ticks)), value };
   });
-  for (let i = 1; i < list.length; i++) if (list[i].ticks <= list[i - 1].ticks) throw Error('Keyframes fora de ordem ou repetidos.');
+  for (let i = 1; i < list.length; i++) if (list[i].ticks <= list[i - 1].ticks) fail('FLUSS_KEYFRAMES_OUT_OF_ORDER', 'Keyframes fora de ordem ou repetidos.');
   const tangents = point ? autoTangents(list.map(k => k.value)) : null;
   const segments = [];
   for (let i = 0; i < list.length - 1; i++) {
     const b = Array.isArray(curves[0]) ? curves[i] : curves;
-    if (!b || b.length !== 4) throw Error('Falta a curva do segmento ' + (i + 1));
+    if (!b || b.length !== 4) fail('FLUSS_CURVE_SEGMENT_MISSING', 'Falta a curva do segmento ' + (i + 1));
     const seconds = Number(list[i + 1].ticks - list[i].ticks) / TICKS_PER_SECOND;
     const s = point
       ? curve.toPremiere(b, 0, pathLength(list[i].value, tangents[i].out, tangents[i + 1].in, list[i + 1].value), seconds)
       : curve.toPremiere(b, list[i].value, list[i + 1].value, seconds);
-    if (point && (s.outSpeed < 0 || s.inSpeed < 0)) throw Error('Curvas que voltam para tras (velocidade negativa) nao valem para Position.');
+    if (point && (s.outSpeed < 0 || s.inSpeed < 0)) fail('FLUSS_CURVE_BACKWARDS_POSITION', 'Curvas que voltam para tras (velocidade negativa) nao valem para Position.');
     segments.push(s);
   }
   return list.map((k, i) => {
@@ -147,29 +149,29 @@ function effectBlock(preset, fx, firstId) {
   for (let i = 0; i < meta.objectCount; i++) fill['ID' + i] = String(firstId + i);
   const animated = fx.animated || {}, keep = (fx.keepTemplate || []).map(String);
   for (const id of Object.keys(animated))
-    if (!meta.params.some(p => String(p.id) === id)) throw Error(`Parametro ${id} nao existe em ${meta.displayName}.`);
+    if (!meta.params.some(p => String(p.id) === id)) fail('FLUSS_PRESET_UNKNOWN_PARAM', `Parametro ${id} nao existe em ${meta.displayName}.`);
   for (const p of meta.params) {
     const a = animated[p.id];
     const has = fx.values && Object.prototype.hasOwnProperty.call(fx.values, p.id);
     const kept = !has && !a && keep.includes(String(p.id));
-    if (!has && !a && !kept) throw Error(`Falta o valor atual de ${p.name || 'parametro ' + p.id}.`);
+    if (!has && !a && !kept) fail('FLUSS_PRESET_MISSING_VALUE', `Falta o valor atual de ${p.name || 'parametro ' + p.id}.`);
     fill['KF_' + p.id] = a ? keyframes(a.keys, a.curves, p.kind) : '';
     fill['TV_' + p.id] = a ? 'true' : 'false';
     fill['SV_' + p.id] = has ? staticValue(p, fx.values[p.id]) : kept ? p.startValue : staticValue(p, a.keys[a.keys.length - 1].value);
   }
   return xml.replace(/\{\{(\w+)\}\}/g, (m, k) => {
-    if (!(k in fill)) throw Error('Marcador sem valor: ' + k);
+    if (!(k in fill)) fail('FLUSS_PRESET_MISSING_MARKER', 'Marcador sem valor: ' + k);
     return fill[k];
   }).trimEnd();
 }
 
 function buildPresetFile({ binName, presets }) {
-  if (!binName || !Array.isArray(presets) || !presets.length) throw Error('Pasta e presets sao obrigatorios.');
+  if (!binName || !Array.isArray(presets) || !presets.length) fail('FLUSS_PRESET_NO_PRESETS', 'Pasta e presets sao obrigatorios.');
   let next = 5;
   const items = [], blocks = [], uids = [];
   for (const p of presets) {
     const treeId = next, itemId = next + 1, fxs = effectsOf(p);
-    if (!fxs.length || !fxs.some(fx => fx.animated && Object.keys(fx.animated).length)) throw Error('Nenhum parametro animado.');
+    if (!fxs.length || !fxs.some(fx => fx.animated && Object.keys(fx.animated).length)) fail('FLUSS_PRESET_NOTHING_ANIMATED', 'Nenhum parametro animado.');
     const firsts = [];
     next = itemId + 1;
     for (const fx of fxs) { firsts.push(next); next += template(fx.effect).meta.objectCount; }

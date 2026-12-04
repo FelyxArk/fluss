@@ -63,13 +63,14 @@ Se o Colar for parar em outro painel (o painel Project duplicaria itens), o pain
 
 ## Quais propriedades recebem a curva
 
-**Automático, pela seleção do Effect Controls.** Selecione no Effect Controls a propriedade (clique no nome dela, que seleciona os keyframes dela) ou alguns keyframes, e clique em Aplicar: só essa(s) propriedade(s) recebem a curva; as outras ficam **exatamente como estão**, com as curvas que já tinham. Selecionando um efeito inteiro (ex.: o cabeçalho Transform), todas as propriedades animadas dele recebem a curva.
+**Automático, pela seleção do Effect Controls.** Selecione no Effect Controls a propriedade (clique no nome dela, que seleciona os keyframes dela) ou alguns keyframes, e clique em Aplicar: só essa(s) propriedade(s) recebem a curva; as outras ficam **exatamente como estão**, com as curvas que já tinham. Selecionando um efeito inteiro (o cabeçalho dele, ex.: Transform, Motion ou Opacity), todas as propriedades animadas desse efeito recebem a curva, e só elas.
 
 Como o painel descobre a seleção (o ExtendScript não informa: propriedades e keyframes não têm "selecionado", e a exportação não guarda a seleção):
 1. Põe a agulha dentro do clipe, num tempo sem keyframe.
 2. Manda, por comando do menu do Windows (não depende do painel com o teclado nem dos seus atalhos), **Window › Effect Controls**, **Edit › Copy** e **Edit › Paste**: o Premiere cola a seleção de volta no mesmo clipe.
 3. Vê por script o que mudou (keyframes a mais numa propriedade, ou um efeito a mais) e **desfaz** (Edit › Undo), conferindo que o clipe voltou exatamente ao que era; se não voltar, para tudo e avisa. A agulha volta para onde estava.
-4. Segue com a curva só nessas propriedades (modo Substituir). O último passo do histórico continua sendo a aplicação: um Ctrl+Z desfaz.
+4. **Cabeçalho de efeito fixo (Motion, Opacity, Volume).** Colar esse efeito sobre o próprio clipe não muda nada (o histórico anda, mas o efeito volta igual), então o passo 3 não diz qual foi. O painel põe um **keyframe marcador** temporário (`probeMark` no ExtendScript) num tempo livre, em todas as propriedades animadas, e manda **Edit › Paste** de novo: a área de transferência ainda tem o efeito copiado sem o marcador, então as propriedades que perdem o marcador são as do efeito selecionado. Desfaz a colagem e tira os marcadores (pelo histórico, se o Premiere registrou; senão, por script) e confere que o clipe voltou exatamente ao que era. Também roda quando a versão não tem o contador do histórico e a primeira colagem não mudou nada. Um cabeçalho sem nenhuma propriedade animada é recusado (`FLUSS_SELECTION_EFFECT_NOT_ANIMATED`). Custa ~0,5 s a mais, só nesse caso.
+5. Segue com a curva só nessas propriedades (Colar atributos se forem todas as animadas de Motion/Opacity/Volume; senão, Substituir). O último passo do histórico continua sendo a aplicação: um Ctrl+Z desfaz.
 
 Custo: ~0,5 a 1,1 s a mais. Para desligar: `%APPDATA%\Fluss\settings.json` com `{ "detectSelection": false }`. O item Window › Effect Controls é procurado pelo texto no menu (inglês, português e outros idiomas); os de Copy, Paste e Undo são os ids padrão do Windows.
 
@@ -84,6 +85,7 @@ Custo: ~0,5 a 1,1 s a mais. Para desligar: `%APPDATA%\Fluss\settings.json` com `
 - O registro de tempos (`apply-timings.json`) guarda o que a detecção achou (`detected`, `detectedProperties`, só nomes de propriedades) para entender uma aplicação depois.
 - Diagnóstico: `FlussHost.detectSelection()` roda só a detecção (copia, cola, desfaz) e diz o que achou, sem aplicar curva.
 - Com `{ "detectSelection": false }` no `settings.json`, a detecção fica desligada e todas as propriedades animadas recebem a curva.
+- Testado no Premiere 26.5.3 (04/12/2026), clipe com Position e Scale animados: com o cabeçalho Motion selecionado, Position e Scale receberam a curva (Colar atributos, 5,3 s) e nenhum marcador sobrou; um Ctrl+Z voltou a curva anterior. Até a 0.5.2, o cabeçalho Motion era recusado como "nada selecionado".
 - Testado no Premiere 26 (02/12/2026), clipe com Basic 3D (Swivel, Tilt) e Transform (Position, Scale, Opacity): com Position selecionada, só Position mudou; com um keyframe do Swivel clicado, só Swivel mudou; sem nada selecionado, recusou sem mudar nada. Um Ctrl+Z voltou tudo.
 
 ## Comandos do Premiere (sem atalhos de teclado)
@@ -102,9 +104,41 @@ No SendKeys, `+` é Shift, `^` é Ctrl, `%` é Alt e `{F2}` é a tecla F2.
 
 O painel confirma o diálogo com Enter e usa as opções que estiverem marcadas nele. No Premiere 26, elas vêm assim: Scale Attribute Times, Motion, Opacity, Time Remapping e Unassigned Masks. Como o clipe-modelo tem a mesma duração do seu clipe, escalar os tempos não muda nada. **Time Remapping e Unassigned Masks também são colados.** Se o seu clipe tiver remapeamento de tempo ou máscaras, desmarque essas opções no diálogo (Editar › Colar atributos) antes de aplicar; confira se o Premiere mantém a escolha nas próximas vezes.
 
-## Premiere 23 a 25 (sem testes)
+## Premiere 23 a 25 (mesmo caminho do 26, sem testes)
 
-O projeto-modelo foi gravado no Premiere 26, e uma versão anterior não importa projeto de versão mais nova. Por isso, no 23, 24 e 25, toda aplicação vai pelo Substituir, que parte da exportação da própria sequência (`exportAsProject`, na versão de quem usa), e o pré-aquecimento não roda (ele importa o modelo). Até a 0.5.1 essas versões eram recusadas. **Nada foi testado nelas**: o formato dos keyframes no `.prproj`, os textos do menu (Window › Effect Controls, Paste Attributes) e o Node do CEP dessas versões podem ser diferentes.
+Desde a 0.5.3 o 23, o 24 e o 25 seguem exatamente o caminho do 26: Colar atributos, Substituir quando precisa, e pré-aquecimento. Até a 0.5.1 essas versões eram recusadas; na 0.5.2, iam sempre pelo Substituir.
+
+O que muda é só o número de versão do projeto-modelo. O Premiere recusa importar projeto gravado numa versão mais nova, e o que ele confere é o `Version` de `<Project ObjectID="1" …>` (45 no modelo, gravado no 26). Abaixo do 26, o painel grava o modelo com o número da versão de quem usa (`helper.withProjectVersion`, o mesmo que as ferramentas de "rebaixar projeto" fazem; o resto do arquivo fica igual). O número vem:
+
+1. da exportação da sequência no modo Substituir (`exportAsProject`): é exatamente o desta versão;
+2. senão, do cabeçalho do projeto aberto (`helper.fileProjectVersion` lê só os primeiros 256 KB): gravado por esta versão ou por uma anterior, então ela aceita esse número.
+
+Sem nenhum dos dois, a aplicação vai pelo Substituir e aprende o número com a exportação. Se esta versão não aceitar o modelo regravado (importação ou conferência do clipe-modelo falham, antes de qualquer colagem), a mesma aplicação segue pelo Substituir, o modelo não é mais usado na sessão e fica no registro de erros um `FLUSS_TEMPLATE_VERSION_REJECTED` com o que o Premiere recusou. As medições levam `templateVersion`, `templateWhy` e `templateFallback`.
+
+A leitura da seleção do Effect Controls também não depende mais só do contador do histórico (`qe.project.undoStackIndex`, sem documentação): a colagem é vista pelo contador ou pelo próprio clipe, lido antes e depois. Sem o contador, o desfazer é um passo por vez, até o clipe voltar igual. O relatório diz qual foi o caso (`detectCounter`: `mudou`, `parado` ou `ausente`).
+
+**Nada disso foi testado num Premiere 23 a 25 de verdade** (só com o Premiere simulado dos testes). Os textos do menu (Window › Effect Controls, Paste Attributes) e o Node do CEP dessas versões podem ser diferentes; o relatório de erros mostra onde.
+
+## Registro de erros (0.5.3)
+
+`src/error-log.cjs`: cada Aplicar que falha (recusa ou erro, inclusive na conferência em segundo plano) vira uma linha em `%APPDATA%\Fluss\erros.jsonl`, no formato do registro do Frey (`id`, `at`, `tool: "Fluss"`, `code`, `message`, `where`, `detail`). Ficam as 300 últimas. O Frey Hub (0.1.22+) lê esse arquivo junto com o do Frey, mostra na página Erros e manda no relatório (também na edição Usuário, com chave própria).
+
+Cada falha tem um código próprio, sempre o mesmo para o mesmo problema (nada de "falhou na etapa X"). O catálogo, com o que cada código significa, é `src/error-codes.cjs`; `tests/error-codes.test.cjs` confere que todo código usado no painel, no ExtendScript, no ajudante e nos módulos está nele e que nenhum código genérico de etapa voltou.
+
+- **De onde vem o código.** O ExtendScript responde `{ error, code, fn, line, premiere }` (`fail(código, mensagem)` em `jsx/fluss.jsx`). O ajudante responde `{ ok:false, code, error, action }` (`Fail código mensagem` em `cep/keys.ps1`). O painel e os módulos lançam o erro com `code` e `cause`. Exemplos: `FLUSS_NO_CLIP_SELECTED`, `FLUSS_SELECTION_NOT_PASTED`, `FLUSS_HELPER_MISMATCH`, `FLUSS_COPY_HELPER_WRONG`, `FLUSS_PASTE_DIALOG_NOT_OPENED`, `FLUSS_PASTE_PARTIAL`, `FLUSS_CURVE_BACKWARDS_POSITION`.
+- **Exceções sem código do Fluss** ganham um código pela origem, com a causa exata:
+  - `FLUSS_SCRIPT_ERROR_IN_<FUNÇÃO>`: exceção do Premiere dentro de uma função do ExtendScript, com a linha e a mensagem original.
+  - `FLUSS_AGENT_ERROR_IN_<AÇÃO>`: exceção do PowerShell no ajudante, com a linha e o tipo.
+  - `FLUSS_FILE_<ERRO>`: erro de arquivo do Node (ex.: `FLUSS_FILE_EPERM`), com a operação e o nome do arquivo.
+  - `FLUSS_PANEL_ERROR_IN_<ETAPA>`: bug do painel, com o tipo, a mensagem e `arquivo:linha` da pilha.
+- `detail`, nesta ordem:
+  1. o que o código significa (do catálogo);
+  2. `causa:` (função e linha do ExtendScript, ação do ajudante, o que a conferência achou de diferente, tentativas do Copiar, histórico de desfazer...);
+  3. versão do Fluss e do Premiere e o modo;
+  4. `detectWhy` / `detectUndo` / `detectCounter` / `detectMenu` / `detectParts` (e, no 23 a 25, `templateVersion` / `templateWhy` / `templateFallback`) e as propriedades escolhidas;
+  5. as etapas com o tempo (✗ na que falhou).
+- **Privacidade:** sem nome de clipe nem de sequência. Caminhos viram só o nome do arquivo (`%APPDATA%` etc. no lugar da pasta do usuário).
+- Uma falha do pré-aquecimento também é registrada (`where: "warmup"`): um aquecimento que não desfez pode deixar uma sequência "Fluss Modelo" no projeto.
 
 ## O que o painel recusa antes de mudar qualquer coisa
 
@@ -144,6 +178,8 @@ Gera `dist\Fluss-<versão>.zip` só com o que o painel usa (sem testes, ferramen
 | `cep/keys.ps1` | Comandos de menu do Premiere (Copiar, Colar, Colar atributos, Desfazer, Effect Controls), com as conferências |
 | `jsx/fluss.jsx` | ExtendScript: ler o clipe, importar a sequência auxiliar e selecionar clipes |
 | `src/helper-project.cjs` | Grava a curva no clipe-modelo (`.prproj`) |
+| `src/error-codes.cjs` | Catálogo dos códigos de erro (o que cada um significa) |
+| `src/error-log.cjs` | Registro de erros para o relatório do Frey Hub |
 | `src/target-plan.cjs` | Leitura do clipe → pedido, recusas e conferências (Colar atributos e Substituir) |
 | `src/overwrite-project.cjs` | Substituir: monta a fonte a partir da sequência exportada, com a curva |
 | `src/curve.js`, `src/preset-builder.cjs` | Matemática da curva e formato dos keyframes do Premiere |

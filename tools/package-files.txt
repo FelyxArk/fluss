@@ -9,6 +9,8 @@ jsx\fluss.jsx
 cep\host.js
 cep\keys.ps1
 src\apply-timing.cjs
+src\error-codes.cjs
+src\error-log.cjs
 src\audio-effects.cjs
 src\curve.js
 src\helper-project.cjs

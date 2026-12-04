@@ -16,7 +16,7 @@
 
 - Windows.
 - Premiere Pro 2026 (versão 26) ou mais novo: é onde o Fluss foi testado.
-- Premiere Pro 2023, 2024 e 2025 (versões 23 a 25): **liberado, mas sem testes feitos**. Nessas versões toda aplicação vai pelo modo Substituir (veja [Como funciona](#como-funciona)). Se algo der errado, abra uma [issue](../../issues) dizendo a versão do Premiere.
+- Premiere Pro 2023, 2024 e 2025 (versões 23 a 25): funcionam do mesmo jeito que no 2026 (o Fluss grava o clipe-modelo na versão de projeto do seu Premiere), mas **ainda sem testes feitos nelas**. Se algo der errado, mande o relatório pelo Frey Hub ou abra uma [issue](../../issues) dizendo a versão do Premiere.
 
 ## Instalar
 
@@ -59,6 +59,12 @@ Todos os comandos vão pelo menu do Premiere (não dependem dos seus atalhos de 
 - Em Position e Anchor Point, curvas que voltam para trás (como Back In) são recusadas.
 - O diálogo **Colar atributos** usa as opções marcadas nele: se o clipe tiver Time Remapping ou máscaras, desmarque essas opções lá.
 
+## Relatório de erros
+
+Quando o Aplicar falha, o Fluss guarda o erro em `%APPDATA%\Fluss\erros.jsonl`: um código próprio para cada problema (por exemplo `FLUSS_SELECTION_NOT_PASTED` ou `FLUSS_PASTE_DIALOG_NOT_OPENED`; a lista com o que cada um significa está em [`src/error-codes.cjs`](src/error-codes.cjs)), a mensagem que apareceu, a etapa que falhou, a causa técnica e o que foi feito (versões, modo, o que a leitura da seleção viu e o tempo de cada etapa). O arquivo não leva nome de clipe, de projeto nem caminho, e nada sai do computador sozinho.
+
+Para mandar para o Felix: **Frey Hub › Erros › Enviar relatório** (Hub 0.1.22 ou mais novo). Escreva o que você estava fazendo, se ajudar.
+
 ## Desenvolvimento
 
 ```powershell
@@ -93,6 +99,6 @@ Você pode usar, estudar, modificar e publicar outras versões do Fluss, inclusi
 
 ## English summary
 
-**Fluss** is a CEP panel for Adobe Premiere Pro (Windows; tested on version 2026 and newer; 2023–2025 are allowed but untested) that applies true Bézier easing curves to existing keyframes. You draw the curve in a graph editor, select the keyframes or properties in Effect Controls, and click Apply. Fluss writes the curve into a small helper project, imports it, verifies it, and pastes the attributes onto your clip, so the native Premiere handles end up exactly as drawn. One Ctrl+Z undoes it. Install it from Frey Hub or from the [Releases](../../releases/latest) zip (`Instalar.cmd`).
+**Fluss** is a CEP panel for Adobe Premiere Pro (Windows; tested on version 2026 and newer; 2023–2025 run the same way but are not tested yet) that applies true Bézier easing curves to existing keyframes. You draw the curve in a graph editor, select the keyframes or properties in Effect Controls, and click Apply. Fluss writes the curve into a small helper project, imports it, verifies it, and pastes the attributes onto your clip, so the native Premiere handles end up exactly as drawn. One Ctrl+Z undoes it. Install it from Frey Hub or from the [Releases](../../releases/latest) zip (`Instalar.cmd`). When Apply fails, Fluss keeps the error (a code, the step that failed and what was done, without clip names or paths) in `%APPDATA%\Fluss\erros.jsonl`; send it from Frey Hub › Erros › Enviar relatório.
 
 Created by Felix ([FelyxArk](https://github.com/FelyxArk)). Licensed under [Apache 2.0](LICENSE): you may use, modify and publish your own versions, as long as you give credit, keep the [NOTICE](NOTICE) file, and state that your version is based on Fluss by Felix (FelyxArk).

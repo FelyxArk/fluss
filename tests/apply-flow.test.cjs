@@ -48,6 +48,8 @@ function templateProject() {
   const ids = body.map(b => /VideoFilterComponent ObjectID="(\d+)"/.exec(b)[1]);
   return `<?xml version="1.0" encoding="UTF-8"?>
 <PremiereData Version="3">
+\t<Project ObjectID="1" ClassID="62ad66dd-0dcd-42da-a660-6d8fbde94876" Version="45">
+\t</Project>
 \t<Sequence ObjectUID="11111111-2222-3333-4444-555555555555" ClassID="x" Version="1">
 \t\t<Name>Fluss Modelo</Name>
 \t\t<TrackGroups><TrackGroup ObjectRef="20"/></TrackGroups>
@@ -154,17 +156,31 @@ test('verify: igual passa; valor, tempo e clipe diferentes sao apontados', () =>
 });
 
 // Premiere simulado para cep/host.js.
-function simulate({ blend, tamperAfterPaste = false, wrongActive = false, projectOpen = true, settingsJson = null, copyFails = [], targetOverride = null, realTemplate = false, helperFor = null, selectAll = true, version = '26.1.0', warmFileResult = null } = {}) {
+function simulate({ blend, tamperAfterPaste = false, wrongActive = false, projectOpen = true, settingsJson = null, copyFails = [], targetOverride = null, realTemplate = false, helperFor = null, selectAll = true, version = '26.1.0', warmFileResult = null, projectFile = null, undoCounter = 'ok', selectEffect = null, markInHistory = false } = {}) {
   const appData = fs.mkdtempSync(path.join(os.tmpdir(), 'fc-'));
   const fakeRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'fc-root-'));
   // Só o que vai no pacote (sem tools/): um arquivo lido de fora do pacote falha aqui também.
-  for (const d of ['src', 'cep', 'jsx']) fs.cpSync(path.join(ROOT, d), path.join(fakeRoot, d), { recursive: true });
+  for (const d of ['src', 'cep', 'jsx', 'CSXS']) fs.cpSync(path.join(ROOT, d), path.join(fakeRoot, d), { recursive: true });
   fs.cpSync(path.join(ROOT, 'template', 'efeitos'), path.join(fakeRoot, 'template', 'efeitos'), { recursive: true });
   if (realTemplate) fs.copyFileSync(path.join(ROOT, 'template', 'FlussModelo.prproj'), path.join(fakeRoot, 'template', 'FlussModelo.prproj'));
   else fs.writeFileSync(path.join(fakeRoot, 'template', 'FlussModelo.prproj'), zlib.gzipSync(templateProject()));
   let target = targetOverride || targetRead();
   const log = [], files = [], statuses = [];
-  let lastName = null, probePasted = false, probeUndo = 3;
+  let lastName = null, probePasted = false, probeUndo = 3, qeUndos = 0;
+  // Cabeçalho de efeito selecionado (selectEffect = matchName): colar volta o efeito ao estado copiado, sem marcador.
+  // marks: propriedades ("efeito|propriedade") com o keyframe marcador; hist: o que o Desfazer volta.
+  let marks = new Set(), markTick = null;
+  const hist = [];
+  const undoOne = () => {
+    if (probePasted) { probePasted = false; probeUndo--; return; }
+    const h = hist.pop();
+    if (!h) return;
+    if (h.type === 'effect') h.removed.forEach(k => marks.add(k));
+    if (h.type === 'mark') h.added.forEach(k => marks.delete(k));
+    probeUndo--;
+  };
+  // Número de versão do projeto em cada arquivo que o Premiere simulado importou (aquecimento e Aplicar).
+  const projectVersions = [];
   const copyQueue = copyFails.slice();
   if (settingsJson) { fs.mkdirSync(path.join(appData, 'Fluss'), { recursive: true }); fs.writeFileSync(path.join(appData, 'Fluss', 'settings.json'), JSON.stringify(settingsJson)); }
   const api = {
@@ -174,10 +190,25 @@ function simulate({ blend, tamperAfterPaste = false, wrongActive = false, projec
     // Effect Controls simulado: com selectAll, todos os keyframes do alvo estão selecionados (colar acrescenta um
     // keyframe em cada propriedade animada; Undo volta).
     probeState: r => {
-      if (r.undo && probePasted) { probePasted = false; probeUndo--; }
+      if (r.undo) { qeUndos++; undoOne(); }
       const parts = r.items.map(() => ({ kind: target.kind || 'video', nodeId: target.nodeId, inTicks: target.inTicks, startTicks: target.startTicks, endTicks: target.endTicks,
-        components: target.components.map(c => ({ matchName: c.matchName, params: c.params.map(p => p.timeVarying ? p.keys.map(k => k.ticks).concat(probePasted ? ['999'] : []) : null) })) }));
-      return { parts, undo: probeUndo, cti: '0', activeSequenceId: 'seq-edit' };
+        components: target.components.map((c, ci) => ({ matchName: c.matchName, params: c.params.map((p, pi) => p.timeVarying
+          ? p.keys.map(k => k.ticks).concat(probePasted ? ['999'] : [], marks.has(ci + '|' + pi) ? [markTick] : []) : null) })) }));
+      // undoCounter: 'ok' (conta), 'stuck' (número que nunca muda) ou 'none' (a versão não tem o contador).
+      return { parts, undo: undoCounter === 'ok' ? probeUndo : undoCounter === 'stuck' ? 3 : null, cti: '0', activeSequenceId: 'seq-edit' };
+    },
+    // Marcadores da leitura do cabeçalho de efeito.
+    probeMark: r => {
+      log.push('mark' + (r.remove ? ' remove' : ''));
+      const added = [];
+      target.components.forEach((c, ci) => c.params.forEach((p, pi) => {
+        if (!p.timeVarying) return;
+        const k = ci + '|' + pi;
+        if (r.remove) marks.delete(k); else if (!marks.has(k)) { marks.add(k); added.push(k); }
+      }));
+      markTick = r.remove ? markTick : r.ticks;
+      if (!r.remove && markInHistory && added.length) { hist.push({ type: 'mark', added }); probeUndo++; }
+      return Object.assign(api.probeState({ items: r.items }), { changed: added.length });
     },
     // Pre-aquecimento como o ExtendScript responde: espera projeto, importa o arquivo e desfaz (o projeto fica igual).
     warmFile: r => {
@@ -185,6 +216,7 @@ function simulate({ blend, tamperAfterPaste = false, wrongActive = false, projec
       assert.ok(fs.statSync(r.file).size < 200 * 1024, 'aquece so arquivo pequeno');
       assert.ok(helper.load(r.file).includes(`<Sequence ObjectUID="${r.sequenceId}"`));
       log.push('warmFile ' + path.basename(r.file));
+      projectVersions.push(helper.projectVersion(helper.load(r.file)));
       return warmFileResult || { ms: 3400, imported: true };
     },
     removeHelpers: () => ({ removed: 0 }),
@@ -193,6 +225,7 @@ function simulate({ blend, tamperAfterPaste = false, wrongActive = false, projec
       log.push('import');
       assert.ok(fs.existsSync(r.file));
       const saved = helper.load(r.file); // o arquivo gravado e o modelo renomeado, com a curva
+      projectVersions.push(helper.projectVersion(saved));
       assert.ok(saved.includes(`<Sequence ObjectUID="${r.sequenceId}"`) && saved.includes(`<Name>${r.name}</Name>`));
       lastName = r.name;
       if (helperFor) { activeSeq = 'seq-helper'; log.push('select helper'); return helperFor(target, r, saved); }
@@ -224,7 +257,7 @@ function simulate({ blend, tamperAfterPaste = false, wrongActive = false, projec
       const m = /^(?:Fluss\.)(\w+)\(([\s\S]*)\)$/.exec(code);
       // Consulta do caminho do projeto aberto (o painel acompanha para o pré-aquecimento).
       if (code.includes('app.version')) return setImmediate(() => cb('v' + version));
-      if (!m) return setImmediate(() => cb(projectOpen ? 'C:/Projetos/edicao.prproj' : ''));
+      if (!m) return setImmediate(() => cb(projectOpen ? (projectFile || 'C:/Projetos/edicao.prproj') : ''));
       const args = m[2] ? JSON.parse('[' + m[2] + ']') : [];
       setImmediate(() => cb(JSON.stringify(api[m[1]](...args))));
     }
@@ -241,8 +274,14 @@ function simulate({ blend, tamperAfterPaste = false, wrongActive = false, projec
       const request = JSON.parse(line), action = request.action, focus = !!request.timelineKey;
       if (action === 'menufind') { setImmediate(() => child.stdout.emit('data', '{"ok":true,"id":32599}\n')); return; }
       if (action === 'menu') {
-        if (request.ids.includes(57637) && selectAll) { probePasted = true; probeUndo++; }
-        if (request.ids.includes(57643) && probePasted) { probePasted = false; probeUndo--; }
+        if (request.ids.includes(57637) && selectAll && !selectEffect) { probePasted = true; probeUndo++; }
+        if (request.ids.includes(57637) && selectEffect) {
+          const ci = target.components.findIndex(c => c.matchName === selectEffect);
+          const removed = [...marks].filter(k => k.startsWith(ci + '|'));
+          removed.forEach(k => marks.delete(k));
+          hist.push({ type: 'effect', removed }); probeUndo++;
+        }
+        if (request.ids.includes(57643)) undoOne();
         setImmediate(() => child.stdout.emit('data', '{"ok":true}\n')); return;
       }
       log.push('keys ' + action + (focus ? ' +timeline' : ''));
@@ -260,7 +299,9 @@ function simulate({ blend, tamperAfterPaste = false, wrongActive = false, projec
   } } : require(id);
   vm.runInNewContext(fs.readFileSync(path.join(fakeRoot, 'cep', 'host.js'), 'utf8'), { window, require: fakeRequire, process: proc, setImmediate, setTimeout, clearTimeout, setInterval, clearInterval, location: {} });
   const cleanup = () => { fs.rmSync(appData, { recursive: true, force: true }); fs.rmSync(fakeRoot, { recursive: true, force: true }); };
-  return { host: window.FlussHost, log, files, statuses, cleanup, open: () => { projectOpen = true; }, helpers: path.join(appData, 'Fluss', 'helpers') };
+  const errorsFile = path.join(appData, 'Fluss', 'erros.jsonl');
+  const errors = () => (fs.existsSync(errorsFile) ? fs.readFileSync(errorsFile, 'utf8').split('\n').filter(Boolean).map(l => JSON.parse(l)) : []);
+  return { host: window.FlussHost, log, files, statuses, cleanup, errors, projectVersions, qeUndos: () => qeUndos, probe: () => ({ marks: marks.size, undo: probeUndo, hist: hist.length }), open: () => { projectOpen = true; }, helpers: path.join(appData, 'Fluss', 'helpers') };
 }
 
 test('painel: aplica com Copiar do clipe-modelo e Colar atributos no destino, nessa ordem', async () => {
@@ -279,10 +320,11 @@ test('painel: aplica com Copiar do clipe-modelo e Colar atributos no destino, ne
   assert.match(r.target.label, /A001/);
   // Nenhum atalho de painel (Shift+3 pulava de sequencia); a aba do clipe-modelo fecha antes de colar.
   assert.deepStrictEqual(s.log, ['keys ping', 'import', 'select helper', 'keys copy', 'select n1', 'keys paste', 'reread video']);
+  assert.deepStrictEqual(s.errors(), [], 'uma aplicação certa não grava erro');
   s.cleanup();
 });
 
-test('painel: Premiere anterior ao 26 (sem testes) vai pelo Substituir e nunca importa o modelo do 26', async () => {
+test('painel: Premiere anterior ao 26 sem a versão do projeto (projeto ilegível) vai pelo Substituir e não importa o modelo', async () => {
   const s = simulate({ version: '25.4.1', settingsJson: { warmupStableMs: 0, warmupRetryMs: 0 } });
   const w = await s.host.warmup();
   assert.ok(!s.log.some(l => l.startsWith('warmFile')), 'sem pré-aquecimento: ' + JSON.stringify(w));
@@ -291,6 +333,128 @@ test('painel: Premiere anterior ao 26 (sem testes) vai pelo Substituir e nunca i
   assert.ok(s.log.includes('export'), s.log.join(' | '));
   assert.ok(!s.log.some(l => /^import/.test(l)), s.log.join(' | '));
   assert.strictEqual(r.measurement.metadata.mode, 'replace');
+  assert.strictEqual(r.measurement.metadata.templateWhy, 'versão do projeto desconhecida');
+  s.cleanup();
+});
+
+// Projeto do usuário gravado numa versão anterior do Premiere (só o cabeçalho importa aqui).
+function oldProject(version) {
+  const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'fc-proj-')), 'edicao.prproj');
+  fs.writeFileSync(file, zlib.gzipSync('<?xml version="1.0" encoding="UTF-8" ?>\n<PremiereData Version="3">\n\t<Project ObjectRef="1"/>\n' +
+    '\t<Project ObjectID="1" ClassID="62ad66dd-0dcd-42da-a660-6d8fbde94876" Version="' + version + '">\n\t</Project>\n</PremiereData>\n'));
+  return file;
+}
+
+test('painel: Premiere 25 funciona como o 26: aquece e aplica por Colar atributos com o modelo na versão do projeto aberto', async () => {
+  const projectFile = oldProject(43);
+  const s = simulate({ version: '25.4.1', projectFile, settingsJson: { warmupStableMs: 0, warmupRetryMs: 0 } });
+  const w = await s.host.warmup();
+  assert.strictEqual(w.state, 'done', JSON.stringify(w));
+  const first = await s.host.apply({ bezier: B });
+  assert.ok(first.ok, first.message);
+  const r = await first.check;
+  assert.ok(r.ok, r.message);
+  assert.ok(!s.log.includes('export'), s.log.join(' | '));
+  assert.ok(s.log.includes('keys paste'), s.log.join(' | '));
+  assert.strictEqual(r.measurement.metadata.mode, undefined);
+  assert.strictEqual(r.measurement.metadata.templateVersion, 43);
+  // Tudo o que o Premiere 25 importou (aquecimento e Aplicar) estava com a versão 43, nunca com a 45 do modelo.
+  assert.deepStrictEqual(s.projectVersions, [43, 43]);
+  assert.deepStrictEqual(s.errors(), []);
+  s.cleanup();
+  fs.rmSync(path.dirname(projectFile), { recursive: true, force: true });
+});
+
+test('painel: Premiere 25 que recusa o modelo regravado segue pelo Substituir na hora, registra e não tenta de novo', async () => {
+  const projectFile = oldProject(43);
+  const s = simulate({ version: '25.4.1', projectFile, helperFor: () => ({ error: 'nada importado', code: 'FLUSS_IMPORT_EMPTY', fn: 'importHelper', line: 300 }) });
+  const r = await s.host.apply({ bezier: B });
+  // A importação do modelo falhou antes de qualquer colagem: o Substituir começou (a exportação simulada para aí).
+  assert.deepStrictEqual(s.log.filter(l => l === 'import' || l === 'export'), ['import', 'export']);
+  assert.ok(!s.log.includes('keys paste'), s.log.join(' | '));
+  assert.strictEqual(r.measurement.metadata.templateFallback, 'FLUSS_IMPORT_EMPTY');
+  const rejected = s.errors().find(e => e.code === 'FLUSS_TEMPLATE_VERSION_REJECTED');
+  assert.ok(rejected, JSON.stringify(s.errors()));
+  assert.match(rejected.detail, /causa: FLUSS_IMPORT_EMPTY/);
+  assert.match(rejected.detail, /Premiere 25\.4\.1/);
+  // Na mesma sessão, o modelo não é mais usado.
+  await s.host.apply({ bezier: B });
+  assert.deepStrictEqual(s.log.filter(l => l === 'import' || l === 'export'), ['import', 'export', 'export']);
+  s.cleanup();
+  fs.rmSync(path.dirname(projectFile), { recursive: true, force: true });
+});
+
+test('painel: no Premiere 26 o modelo não muda de versão, mesmo com um projeto antigo aberto', async () => {
+  const projectFile = oldProject(43);
+  const s = simulate({ version: '26.1.0', projectFile });
+  const first = await s.host.apply({ bezier: B });
+  assert.ok((await first.check).ok);
+  assert.deepStrictEqual(s.projectVersions, [45]);
+  s.cleanup();
+  fs.rmSync(path.dirname(projectFile), { recursive: true, force: true });
+});
+
+test('detecção: sem o contador do histórico (ou com ele parado), a seleção é vista pelo próprio clipe e desfeita uma vez só', async () => {
+  for (const undoCounter of ['none', 'stuck']) {
+    const s = simulate({ undoCounter });
+    const first = await s.host.apply({ bezier: B });
+    assert.ok(first.ok, undoCounter + ': ' + first.message);
+    const r = await first.check;
+    assert.strictEqual(r.measurement.metadata.detected, 'keyframes');
+    assert.strictEqual(r.measurement.metadata.detectCounter, undoCounter === 'none' ? 'ausente' : 'parado');
+    assert.strictEqual(s.qeUndos(), 1, undoCounter + ': desfaz só a colagem');
+    s.cleanup();
+  }
+  const s = simulate({ undoCounter: 'none', selectAll: false });
+  const r = await s.host.apply({ bezier: B });
+  assert.strictEqual(r.ok, false);
+  assert.strictEqual(s.qeUndos(), 0, 'nada colado, nada desfeito');
+  assert.match(s.errors()[0].detail, /contador=ausente/);
+  s.cleanup();
+});
+
+function withAnimatedOpacity() {
+  const t = targetRead();
+  t.components[1].params[0] = { index: 0, name: 'Opacidade', value: 80, timeVarying: true, keys: [{ ticks: String(10 * S), value: 0 }, { ticks: String(12 * S), value: 100 }] };
+  return t;
+}
+
+test('detecção: cabeçalho do Motion selecionado -> só as propriedades animadas do Motion, com os marcadores desfeitos', async () => {
+  for (const markInHistory of [false, true]) {
+    const s = simulate({ selectEffect: 'AE.ADBE Motion', markInHistory, targetOverride: withAnimatedOpacity() });
+    const r = await s.host.apply({ bezier: B });
+    const m = r.measurement.metadata;
+    assert.strictEqual(m.detected, 'keyframes', JSON.stringify(m));
+    assert.strictEqual(m.detectHeader, 'efeito');
+    assert.deepStrictEqual(m.detectedProperties, ['Motion › Escala'], 'só o Motion, não a Opacity');
+    // Nada sobrou: sem marcadores, histórico de volta ao começo (3) e nada a mais na pilha.
+    assert.deepStrictEqual(s.probe(), { marks: 0, undo: 3, hist: 0 }, 'marcadores no histórico: ' + markInHistory);
+    assert.ok(s.log.includes('mark'), s.log.join(' | '));
+    assert.strictEqual(s.log.includes('mark remove'), !markInHistory, 'tira pelo script só quando o Premiere não registrou');
+    s.cleanup();
+  }
+});
+
+test('detecção: cabeçalho de efeito sem animação (Opacity) recusa com código próprio e não deixa marcador', async () => {
+  const s = simulate({ selectEffect: 'AE.ADBE Opacity' });
+  const r = await s.host.apply({ bezier: B });
+  assert.strictEqual(r.ok, false);
+  assert.match(r.message, /não tem keyframes/);
+  const [e] = s.errors();
+  assert.strictEqual(e.code, 'FLUSS_SELECTION_EFFECT_NOT_ANIMATED');
+  assert.match(e.detail, /cabeçalho=efeito sem animação/);
+  assert.deepStrictEqual(s.probe(), { marks: 0, undo: 3, hist: 0 });
+  s.cleanup();
+});
+
+test('detecção: sem o contador e com o cabeçalho do Motion selecionado, os marcadores acham o efeito', async () => {
+  const s = simulate({ selectEffect: 'AE.ADBE Motion', undoCounter: 'none' });
+  const first = await s.host.apply({ bezier: B });
+  assert.ok(first.ok, first.message);
+  const r = await first.check;
+  assert.strictEqual(r.measurement.metadata.detectHeader, 'efeito');
+  assert.deepStrictEqual(r.measurement.metadata.detectedProperties, ['Motion › Escala']);
+  assert.strictEqual(s.probe().marks, 0);
   s.cleanup();
 });
 
@@ -307,6 +471,9 @@ test('painel: sem a sua sequencia ativa e o clipe selecionado, nao cola', async 
   assert.strictEqual(r.ok, false);
   assert.match(r.message, /nada foi colado/);
   assert.ok(!s.log.includes('keys paste'));
+  assert.deepStrictEqual(s.errors().map(e => [e.code, e.where]), [['FLUSS_TARGET_NOT_ACTIVE', 'to_target']]);
+  // O detalhe explica o código e diz a causa técnica (qual chamada, o que ficou ativo).
+  assert.match(s.errors()[0].detail, /^Depois do Copiar, a sequência da pessoa não ficou ativa.* · causa: função=toTarget ativa=outra · Fluss /);
   s.cleanup();
 });
 
@@ -481,7 +648,52 @@ test('painel (Colar atributos): sem keyframes selecionados no Effect Controls, n
   assert.strictEqual(r.ok, false);
   assert.match(r.message, /Selecione no Effect Controls os keyframes/);
   assert.ok(!s.log.includes('import') && !s.log.includes('keys paste'));
+  // O relatório de erros (Frey Hub): o código diz que nada foi colado, e o detalhe diz o que a leitura viu.
+  const [e] = s.errors();
+  assert.strictEqual(e.tool, 'Fluss');
+  assert.strictEqual(e.code, 'FLUSS_SELECTION_NOT_PASTED');
+  assert.strictEqual(e.where, 'detect');
+  assert.match(e.message, /^Selecione no Effect Controls/);
+  const version = /ExtensionBundleVersion="([^"]+)"/.exec(fs.readFileSync(path.join(ROOT, 'CSXS', 'manifest.xml'), 'utf8'))[1];
+  for (const part of ['Copiar + Colar no Effect Controls não mudou o clipe nem o histórico', 'causa: resultado=none motivo=nopaste animadas=', 'Fluss ' + version, 'Premiere 26', 'detected=none', 'detectWhy=nopaste', 'detectUndo=3/3', 'detectMenu=32599', 'detectParts=1', 'etapas: read_target'])
+    assert.ok(e.detail.includes(part), part + ' em ' + e.detail);
+  assert.ok(!JSON.stringify(e).includes('A001'), 'o relatório não leva o nome do clipe');
   s.cleanup();
+});
+
+test('registro de erros: código próprio, explicação, causa sem caminhos e linhas limitadas', () => {
+  const log = require('../src/error-log.cjs');
+  // Código do Fluss: o próprio, com a causa anotada.
+  const own = Object.assign(new Error('x'), { code: 'FLUSS_PASTE_PARTIAL', cause: 'trocados=1/2' });
+  assert.deepStrictEqual(log.fromError(own), { code: 'FLUSS_PASTE_PARTIAL', cause: 'trocados=1/2' });
+  // Erro do sistema de arquivos: FLUSS_FILE_<ERRO>, com operação e só o nome do arquivo.
+  const home = require('os').homedir();
+  const fsErr = Object.assign(new Error(`EPERM: operation not permitted, rename '${home}\\AppData\\Roaming\\Fluss\\helpers\\a.tmp'`), { code: 'EPERM', syscall: 'rename', path: home + '\\AppData\\Roaming\\Fluss\\helpers\\a.tmp' });
+  const f = log.fromError(fsErr);
+  assert.strictEqual(f.code, 'FLUSS_FILE_EPERM');
+  assert.match(f.cause, /^operação=rename arquivo=a\.tmp erro=/);
+  // Bug do painel: sem código; a linha vira FLUSS_PANEL_ERROR_IN_<ETAPA>, com tipo, mensagem e arquivo:linha.
+  let bug; try { null.x; } catch (e) { bug = e; }
+  const b = log.fromError(bug);
+  assert.strictEqual(b.code, null);
+  assert.match(b.cause, /^TypeError: .* @ apply-flow\.test\.cjs:\d+/);
+  const l = log.line({ code: b.code, cause: b.cause, message: 'falhou', measurement: { failedStage: 'model_build', metadata: {}, stages: [] } });
+  assert.strictEqual(l.code, 'FLUSS_PANEL_ERROR_IN_MODEL_BUILD');
+  assert.match(l.detail, /^Exceção do JavaScript do painel nesta etapa .* · causa: TypeError/);
+  // Nenhum caminho com o nome do usuário vai para o registro.
+  const p = log.line({ code: f.code, cause: f.cause, message: fsErr.message, measurement: null, extra: { where: 'model_write' } });
+  assert.ok(!JSON.stringify(p).includes(home) && !JSON.stringify(p).includes(home.replace(/\\/g, '\\\\')), JSON.stringify(p));
+  assert.match(p.message, /'a\.tmp'/);
+  assert.strictEqual(p.where, 'model_write');
+  assert.match(log.scrub('falhou em C:\\Pasta X\\y\\z.prproj ok'), /z\.prproj ok$/);
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fe-')), file = path.join(dir, 'x', 'erros.jsonl');
+  for (let i = 0; i < log.MAX_LINES + 5; i++) assert.ok(log.record(file, log.line({ code: 'FLUSS_COPY_HELPER_NOTHING', message: 'm' + i + '\nsegunda linha', measurement: { failedStage: 'copy', metadata: {}, stages: [] } })));
+  const lines = fs.readFileSync(file, 'utf8').split('\n').filter(Boolean).map(l => JSON.parse(l));
+  assert.strictEqual(lines.length, log.MAX_LINES);
+  assert.strictEqual(lines[lines.length - 1].message, 'm' + (log.MAX_LINES + 4), 'só a primeira linha da mensagem');
+  assert.ok(lines.every(l => /^F-[0-9A-F]{8}$/.test(l.id) && l.code === 'FLUSS_COPY_HELPER_NOTHING' && !Number.isNaN(Date.parse(l.at))));
+  assert.strictEqual(log.record(dir, { a: 1 }), false, 'uma pasta no lugar do arquivo: devolve false');
+  fs.rmSync(dir, { recursive: true, force: true });
 });
 
 test('modelo real: o silêncio passa a apontar para a pasta dos auxiliares (portável entre PCs)', { skip: !fs.existsSync(path.join(ROOT, 'template', 'FlussModelo.prproj')) }, () => {

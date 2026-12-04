@@ -92,4 +92,60 @@ function fromRead(read) {
     components: (p.components || []).map(c => ({ params: (c.params || []).map(r => r.keys ? r.keys.map(k => k.ticks) : null) })) })) };
 }
 
-module.exports = { MENU, EFFECT_CONTROLS_NAMES, probeTime, fromRead, diff, restored };
+// ---------- Cabeçalho de efeito selecionado ----------
+// Colar o cabeçalho de um efeito fixo (Motion, Opacity, Volume) sobre o próprio clipe não muda nada: o efeito volta
+// igual. Para saber qual foi, o painel põe um keyframe marcador (temporário) em todas as propriedades animadas e cola
+// de novo: o efeito colado volta ao estado copiado, sem o marcador. As propriedades que perderam o marcador são as do
+// efeito selecionado. Tudo é desfeito em seguida.
+
+// Tempo do marcador, no tempo da mídia (o mesmo dos keyframes): longe dos keyframes e da agulha da primeira leitura.
+function markTime(state, probeTicks) {
+  const p = parts(state)[0];
+  if (!p) return null;
+  const start = BigInt(p.startTicks), end = BigInt(p.endTicks), inT = BigInt(p.inTicks);
+  const avoid = new Set();
+  for (const part of parts(state)) for (const c of part.components) for (const t of c.params) if (t) t.forEach(k => avoid.add(BigInt(k)));
+  if (probeTicks !== undefined && probeTicks !== null) avoid.add(inT + (BigInt(probeTicks) - start));
+  const len = end - start;
+  if (len <= 0n) return null;
+  const gap = len / 20n;
+  for (const f of [61n, 79n, 23n, 89n, 50n, 13n, 37n, 71n, 31n]) {
+    const media = inT + len * f / 100n;
+    if ([...avoid].every(k => (k > media ? k - media : media - k) > gap)) return String(media);
+  }
+  return null;
+}
+
+// Ids (como em diff) das propriedades animadas que têm um keyframe no tempo `at`.
+function marked(state, at) {
+  const ids = [];
+  for (const part of parts(state)) {
+    const keys = occKey(part.kind, part.components);
+    part.components.forEach((c, ci) => c.params.forEach((t, pi) => { if (t && t.includes(String(at))) ids.push(`${keys[ci]}|${pi}`); }));
+  }
+  return ids;
+}
+
+// Entre o estado com marcadores e o de depois da colagem: quais propriedades perderam o marcador (o efeito colado).
+// Qualquer outra mudança (efeito a mais, keyframe novo, outro clipe) é 'other'.
+function unmarked(withMarks, after, at) {
+  const a = parts(withMarks), b = parts(after), ids = [];
+  if (a.length !== b.length) return { kind: 'other' };
+  for (let i = 0; i < a.length; i++) {
+    const pa = a[i], pb = b[i];
+    if (!pb || pa.nodeId !== pb.nodeId || !sameList(pa.components.map(c => c.matchName), pb.components.map(c => c.matchName))) return { kind: 'other' };
+    const keys = occKey(pa.kind, pa.components);
+    for (let ci = 0; ci < pa.components.length; ci++) {
+      for (let pi = 0; pi < pa.components[ci].params.length; pi++) {
+        const t = pa.components[ci].params[pi], u = pb.components[ci].params[pi];
+        if (sameList(t, u)) continue;
+        // Perdeu só o marcador: o resto dos keyframes ficou igual.
+        if (t && u && t.includes(String(at)) && sameList(t.filter(k => k !== String(at)), u)) ids.push(`${keys[ci]}|${pi}`);
+        else return { kind: 'other' };
+      }
+    }
+  }
+  return ids.length ? { kind: 'keyframes', ids, header: true } : { kind: 'none' };
+}
+
+module.exports = { MENU, EFFECT_CONTROLS_NAMES, probeTime, fromRead, diff, restored, markTime, marked, unmarked };

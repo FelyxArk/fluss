@@ -1,7 +1,8 @@
 ﻿# Fluss: comandos do Premiere (Windows) pelo menu nativo da janela (WM_COMMAND), sem atalhos de teclado:
 # funciona com qualquer mapa de atalhos do usuario e qualquer painel com o foco.
 # Fica aberto enquanto o painel existe: compila uma vez e responde na hora.
-# Entrada (uma linha JSON por pedido); saida: {"ok":true,"ms":123} ou {"ok":false,"error":"..."}
+# Entrada (uma linha JSON por pedido); saida: {"ok":true,"ms":123} ou {"ok":false,"code":"FLUSS_...","error":"..."}
+# (codigos no catalogo src/error-codes.cjs; excecao sem codigo proprio: FLUSS_AGENT_ERROR_IN_<ACAO>, com a linha)
 #   copy       Edit > Copy e confirma na area de transferencia que um clipe da timeline foi copiado
 #   paste      Edit > Paste Attributes..., espera o dialogo, Enter, espera fechar ({"id":11301})
 #   pasteclip  Edit > Paste (por cima, na agulha, nas trilhas com alvo)
@@ -66,7 +67,8 @@ public static class FcWin {
 }
 '@
 
-function Fail([string]$msg) { throw [System.Exception]::new($msg) }
+# Erro com codigo (o mesmo codigo para o mesmo problema).
+function Fail([string]$code, [string]$msg) { $e = [System.Exception]::new($msg); $e.Data['code'] = $code; throw $e }
 function WaitFor([scriptblock]$cond, [int]$ms = $TimeoutMs) {
   $sw = [Diagnostics.Stopwatch]::StartNew()
   while ($sw.ElapsedMilliseconds -lt $ms) { if (& $cond) { return $true }; Start-Sleep -Milliseconds 15 }
@@ -85,12 +87,12 @@ function Premiere {
     $p = Get-Process -Name 'Adobe Premiere Pro' -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 } | Select-Object -First 1
     $script:ppro = $p
   }
-  if (-not $p) { Fail 'Premiere não encontrado.' }
+  if (-not $p) { Fail 'FLUSS_AGENT_PREMIERE_NOT_FOUND' 'Premiere não encontrado.' }
   # Nao disputa o teclado com a pessoa: espera Shift, Ctrl e Alt soltos.
-  if (-not (WaitFor { [FcWin]::KeysUp() })) { Fail 'Solte as teclas Shift, Ctrl e Alt e aplique de novo.' }
+  if (-not (WaitFor { [FcWin]::KeysUp() })) { Fail 'FLUSS_AGENT_KEYS_HELD' 'Solte as teclas Shift, Ctrl e Alt e aplique de novo.' }
   if ([FcWin]::Owner([FcWin]::GetForegroundWindow()) -ne [uint32]$p.Id) {
     [void][FcWin]::SetForegroundWindow((Win $p))
-    if (-not (WaitFor { [FcWin]::Owner([FcWin]::GetForegroundWindow()) -eq [uint32]$p.Id } 1500)) { Fail 'O Premiere não ficou em primeiro plano.' }
+    if (-not (WaitFor { [FcWin]::Owner([FcWin]::GetForegroundWindow()) -eq [uint32]$p.Id } 1500)) { Fail 'FLUSS_AGENT_NOT_FOREGROUND' 'O Premiere não ficou em primeiro plano.' }
   }
   return $p
 }
@@ -158,10 +160,10 @@ function Paste-Attributes([int]$id) {
     if ($before -notcontains $fg -and [FcWin]::Owner($fg) -eq [uint32]$p.Id) { $script:dialog = $fg; return $true }
     return $false
   }
-  if (-not $opened) { Fail 'O diálogo Colar atributos não abriu.' }
+  if (-not $opened) { Fail 'FLUSS_PASTE_DIALOG_NOT_OPENED' 'O diálogo Colar atributos não abriu.' }
   Start-Sleep -Milliseconds 60
   [System.Windows.Forms.SendKeys]::SendWait('{ENTER}')
-  if (-not (WaitFor { -not ([FcWin]::IsWindowVisible($script:dialog)) })) { Fail 'O diálogo Colar atributos não fechou.' }
+  if (-not (WaitFor { -not ([FcWin]::IsWindowVisible($script:dialog)) })) { Fail 'FLUSS_PASTE_DIALOG_NOT_CLOSED' 'O diálogo Colar atributos não fechou.' }
 }
 
 function Reply($obj) { [Console]::Out.WriteLine(($obj | ConvertTo-Json -Compress)); [Console]::Out.Flush() }
@@ -170,6 +172,7 @@ function Reply($obj) { [Console]::Out.WriteLine(($obj | ConvertTo-Json -Compress
 while ($null -ne ($line = [Console]::In.ReadLine())) {
   if (-not $line.Trim()) { continue }
   $sw = [Diagnostics.Stopwatch]::StartNew()
+  $req = $null
   try {
     $req = $line | ConvertFrom-Json
     $copyResult = 'ok'; $menuId = $null
@@ -195,13 +198,18 @@ while ($null -ne ($line = [Console]::In.ReadLine())) {
           Start-Sleep -Milliseconds 30
         }
       }
-      default { Fail ('Pedido desconhecido: ' + $req.action) }
+      default { Fail 'FLUSS_AGENT_UNKNOWN_ACTION' ('Pedido desconhecido: ' + $req.action) }
     }
     # 'continue' dentro de switch nao volta ao laco no PowerShell: o resultado do Copiar sai aqui.
     if ($copyResult -ne 'ok') { Reply @{ ok = $false; reason = $copyResult; ms = $sw.ElapsedMilliseconds } }
     elseif ($null -ne $menuId) { Reply @{ ok = $true; id = $menuId; ms = $sw.ElapsedMilliseconds } }
     else { Reply @{ ok = $true; ms = $sw.ElapsedMilliseconds } }
   } catch {
-    Reply @{ ok = $false; error = ('Comando do Premiere: ' + $_.Exception.Message) }
+    # Codigo do Fail; senao a excecao do PowerShell, com a acao, a linha e o tipo (para o registro de erros).
+    $code = [string]$_.Exception.Data['code']
+    $action = if ($req -and $req.action) { [string]$req.action } else { 'pedido' }
+    if (-not $code) { $code = 'FLUSS_AGENT_ERROR_IN_' + ($action.ToUpper() -replace '[^A-Z0-9]+', '_') }
+    Reply @{ ok = $false; code = $code; error = ('Comando do Premiere: ' + $_.Exception.Message); action = $action
+      line = $_.InvocationInfo.ScriptLineNumber; type = $_.Exception.GetType().Name; ms = $sw.ElapsedMilliseconds }
   }
 }

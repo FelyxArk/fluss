@@ -21,7 +21,19 @@ var Fluss = (function () {
     for (var k in v) if (v.hasOwnProperty(k)) o.push(str(k) + ':' + ser(v[k]));
     return '{' + o.join(',') + '}';
   }
-  function run(fn) { try { return ser(fn()); } catch (e) { return ser({ error: String(e.message || e) }); } }
+  // Erro com código (o mesmo código para o mesmo problema; catálogo em src/error-codes.cjs).
+  function fail(code, msg) { var e = new Error(msg); e.flussCode = code; throw e; }
+  // Toda resposta com erro leva o código, a função e a linha. Exceção do próprio Premiere (sem código do Fluss):
+  // FLUSS_SCRIPT_ERROR_IN_<FUNÇÃO>, com a mensagem original.
+  function run(name, fn) {
+    try { return ser(fn()); } catch (e) {
+      var own = !!(e && e.flussCode);
+      return ser({ error: String(e && e.message || e), code: own ? e.flussCode : 'FLUSS_SCRIPT_ERROR_IN_' + name.toUpperCase(),
+        fn: name, line: e && e.line ? Number(e.line) : null, premiere: !own });
+    }
+  }
+  // Qual sequência, sem o nome (as mensagens vão para o registro de erros).
+  function which(seq) { return /^(Fluss|FC) Modelo /.test(String(seq.name)) ? 'auxiliar' : 'do clipe'; }
   var EFFECTS = {
     'AE.ADBE Motion': 'motion', 'AE.ADBE Opacity': 'opacity',
     'Internal Volume Stereo': 'volume', 'Internal Channel Volume Stereo': 'channelVolume'
@@ -128,7 +140,7 @@ var Fluss = (function () {
   function onlyClip(seq, kind) {
     var tracks = tracksOf(seq, kind), found = [];
     for (var t = 0; t < tracks.numTracks; t++) for (var i = 0; i < tracks[t].clips.numItems; i++) found.push(tracks[t].clips[i]);
-    if (found.length !== 1) throw new Error('A sequência auxiliar precisa ter exatamente um clipe de ' + (kind === 'audio' ? 'áudio' : 'vídeo') + ' (tem ' + found.length + ').');
+    if (found.length !== 1) fail('FLUSS_HELPER_CLIP_COUNT', 'A sequência auxiliar precisa ter exatamente um clipe de ' + (kind === 'audio' ? 'áudio' : 'vídeo') + ' (tem ' + found.length + ').');
     return found[0];
   }
   function bin(name) {
@@ -157,28 +169,28 @@ var Fluss = (function () {
     for (var i = 0; i < clip.components.numItems; i++) {
       var m = String(clip.components[i].matchName);
       if (/^Internal Volume /.test(m) && m !== 'Internal Volume Stereo')
-        throw new Error('Por enquanto o Fluss só aplica em áudio estéreo (este clipe é ' + m.replace('Internal Volume ', '').toLowerCase() + ').');
+        fail('FLUSS_AUDIO_NOT_STEREO', 'Por enquanto o Fluss só aplica em áudio estéreo (este clipe é ' + m.replace('Internal Volume ', '').toLowerCase() + ').');
     }
   }
 
   // Alvo = clipe de video (+ audio vinculado, se selecionado junto) ou um clipe de audio sozinho.
   // No resultado, o nivel de cima e o video (ou o audio, se nao houver video) e `audio` traz o audio vinculado.
   function read() {
-    return run(function () {
+    return run('read', function () {
       var seq = app.project && app.project.activeSequence;
-      if (!seq) throw new Error('Nenhuma sequência ativa.');
+      if (!seq) fail('FLUSS_NO_ACTIVE_SEQUENCE', 'Nenhuma sequência ativa.');
       // A sequencia auxiliar e apagada na proxima aplicacao: nunca pode ser o alvo.
-      if (/^(Fluss|FC) Modelo /.test(String(seq.name))) throw new Error('Esta é a sequência auxiliar do Fluss. Abra a sua sequência e selecione o clipe nela.');
+      if (/^(Fluss|FC) Modelo /.test(String(seq.name))) fail('FLUSS_HELPER_SEQUENCE_ACTIVE', 'Esta é a sequência auxiliar do Fluss. Abra a sua sequência e selecione o clipe nela.');
       var sel = seq.getSelection(), videos = [], audios = [], i;
       for (i = 0; i < sel.length; i++) {
         if (sel[i].mediaType === 'Video') videos.push(sel[i]);
         else if (sel[i].mediaType === 'Audio') audios.push(sel[i]);
       }
-      if (!videos.length && !audios.length) throw new Error('Selecione um clipe na timeline.');
-      if (videos.length > 1) throw new Error('Selecione só um clipe de vídeo (há ' + videos.length + ').');
-      if (audios.length > 1) throw new Error('Selecione só um clipe de áudio (há ' + audios.length + ').');
+      if (!videos.length && !audios.length) fail('FLUSS_NO_CLIP_SELECTED', 'Selecione um clipe na timeline.');
+      if (videos.length > 1) fail('FLUSS_MANY_VIDEO_CLIPS', 'Selecione só um clipe de vídeo (há ' + videos.length + ').');
+      if (audios.length > 1) fail('FLUSS_MANY_AUDIO_CLIPS', 'Selecione só um clipe de áudio (há ' + audios.length + ').');
       if (videos.length && audios.length && !linked(videos[0], audios[0]))
-        throw new Error('O vídeo e o áudio selecionados não estão vinculados. Selecione um clipe só.');
+        fail('FLUSS_CLIPS_NOT_LINKED', 'O vídeo e o áudio selecionados não estão vinculados. Selecione um clipe só.');
       // So o video selecionado (com "Linked Selection" desligado): o audio vinculado entra junto se tiver Volume animado,
       // como as demais propriedades animadas do clipe. Sem animacao, ele fica de fora e nao muda.
       if (videos.length && !audios.length) {
@@ -198,7 +210,7 @@ var Fluss = (function () {
 
   // Apaga as sequencias auxiliares anteriores (antes da nova aplicacao, para nao entrar no Ctrl+Z da colagem).
   function removeHelpers(binName, prefix) {
-    return run(function () {
+    return run('removeHelpers', function () {
       var removed = 0;
       for (var i = app.project.sequences.numSequences - 1; i >= 0; i--) {
         var s = app.project.sequences[i];
@@ -215,7 +227,7 @@ var Fluss = (function () {
   // Apaga as auxiliares anteriores, importa a nova, guarda na pasta, ajusta as duracoes, abre e seleciona o que sera copiado:
   // tudo numa chamada so (cada ida e volta com o Premiere custa tempo).
   function importHelper(r) {
-    return run(function () {
+    return run('importHelper', function () {
       var steps = {}, last = new Date().getTime();
       // Cronometro interno (ms por passo), devolvido junto com o resultado.
       function lap(name) { var now = new Date().getTime(); steps[name] = now - last; last = now; }
@@ -266,7 +278,7 @@ var Fluss = (function () {
   // Apaga as auxiliares anteriores, importa a sequencia do arquivo e guarda o que veio na pasta do Fluss.
   // r: { file, sequenceId, name, binName, removePrefix }
   function importSequence(r, lap) {
-      if (typeof app.project.importSequences !== 'function') throw new Error('Esta versão do Premiere não importa sequências por script.');
+      if (typeof app.project.importSequences !== 'function') fail('FLUSS_IMPORT_UNSUPPORTED', 'Esta versão do Premiere não importa sequências por script.');
       var i;
       if (r.removePrefix)
         for (i = app.project.sequences.numSequences - 1; i >= 0; i--)
@@ -295,12 +307,12 @@ var Fluss = (function () {
         lap('importRetry');
         added = addedSequences();
       }
-      if (added.length !== 1) throw new Error('A sequência auxiliar não foi importada (' + added.length + ' novas).');
+      if (added.length !== 1) fail(added.length ? 'FLUSS_IMPORT_MANY' : 'FLUSS_IMPORT_EMPTY', 'A sequência auxiliar não foi importada (' + added.length + ' novas).');
       // Este caminho já está no cache do Premiere: o pré-aquecimento não precisa importá-lo.
       $.global.__flussWarmFiles = $.global.__flussWarmFiles || {};
       $.global.__flussWarmFiles[r.file] = true;
       var seq = added[0];
-      if (String(seq.name) !== r.name) throw new Error('Sequência importada com nome inesperado: ' + seq.name);
+      if (String(seq.name) !== r.name) fail('FLUSS_IMPORT_WRONG_NAME', 'A sequência importada não tem o nome esperado.');
       // Tudo o que a importacao trouxe para a raiz vai para a pasta do Fluss. Com r.dropHelper, a sequencia
       // fica na raiz: ela e apagada logo depois do Copiar, e cada moveBin custa centenas de ms.
       var target = bin(r.binName), moved = [], seqItem = '';
@@ -321,15 +333,15 @@ var Fluss = (function () {
 
   // r: { sequenceId, file }
   function exportSequence(r) {
-    return run(function () {
+    return run('exportSequence', function () {
       var seq = sequenceById(r.sequenceId);
-      if (!seq) throw new Error('A sua sequência não existe mais.');
-      if (typeof seq.exportAsProject !== 'function') throw new Error('Esta versão do Premiere não exporta sequências por script.');
+      if (!seq) fail('FLUSS_SEQUENCE_GONE', 'A sua sequência não existe mais.');
+      if (typeof seq.exportAsProject !== 'function') fail('FLUSS_EXPORT_UNSUPPORTED', 'Esta versão do Premiere não exporta sequências por script.');
       var f = new File(r.file);
       if (f.exists) f.remove();
       var t0 = new Date().getTime();
       seq.exportAsProject(r.file);
-      if (!new File(r.file).exists) throw new Error('O Premiere não exportou a sequência.');
+      if (!new File(r.file).exists) fail('FLUSS_EXPORT_NO_FILE', 'O Premiere não exportou a sequência.');
       return { ms: new Date().getTime() - t0 };
     });
   }
@@ -337,14 +349,14 @@ var Fluss = (function () {
   // r: { file, sequenceId, name, binName, removePrefix, items: [{ kind, trackIndex }] }
   // Na fonte, cada clipe fica sozinho na trilha original. Abre a fonte com eles selecionados (para o Copiar).
   function importSource(r) {
-    return run(function () {
+    return run('importSource', function () {
       var steps = {}, last = new Date().getTime();
       function lap(name) { var now = new Date().getTime(); steps[name] = now - last; last = now; }
       var seq = importSequence(r, lap), d = null, audio = null, items = [], i;
       for (i = 0; i < r.items.length; i++) {
         var it = r.items[i], tracks = tracksOf(seq, it.kind);
         var clip = it.trackIndex < tracks.numTracks && tracks[it.trackIndex].clips.numItems === 1 ? tracks[it.trackIndex].clips[0] : null;
-        if (!clip) throw new Error('A cópia da sequência não ficou com o clipe na trilha certa.');
+        if (!clip) fail('FLUSS_SOURCE_CLIP_MISSING', 'A cópia da sequência não ficou com o clipe na trilha certa.');
         var x = describeClip(seq, clip, it.kind);
         if (!d) d = x; else audio = x;
         items.push({ kind: it.kind, nodeId: String(clip.nodeId) });
@@ -363,11 +375,11 @@ var Fluss = (function () {
   // Alvo, selecao e agulha nao entram no historico de desfazer; o estado anterior volta em restorePaste.
   // r: { sequenceId, items: [{ kind, trackIndex }], startTicks }
   function preparePaste(r) {
-    return run(function () {
+    return run('preparePaste', function () {
       var steps = {}, last = new Date().getTime();
       function lap(name) { var now = new Date().getTime(); steps[name] = now - last; last = now; }
       var seq = sequenceById(r.sequenceId), i;
-      if (!seq) throw new Error('A sua sequência não existe mais.');
+      if (!seq) fail('FLUSS_SEQUENCE_GONE', 'A sua sequência não existe mais.');
       if (r.dropHelper) { dropHelper(r.helperSequenceId); lap('apagar'); }
       openAndSelect(seq, [], true);
       lap('ativar');
@@ -393,9 +405,9 @@ var Fluss = (function () {
   // O Ctrl+V ja trocou os clipes? Compara o que esta em cada trilha/tempo com os ids de antes.
   // r: { sequenceId, items: [{ kind, nodeId, trackIndex, startTicks }] }
   function pasteState(r) {
-    return run(function () {
+    return run('pasteState', function () {
       var seq = sequenceById(r.sequenceId), out = { replaced: 0, sequences: app.project.sequences.numSequences, items: [] };
-      if (!seq) throw new Error('A sua sequência não existe mais.');
+      if (!seq) fail('FLUSS_SEQUENCE_GONE', 'A sua sequência não existe mais.');
       for (var i = 0; i < r.items.length; i++) {
         var it = r.items[i], tracks = tracksOf(seq, it.kind), now = null;
         if (it.trackIndex < tracks.numTracks) {
@@ -412,7 +424,7 @@ var Fluss = (function () {
   // Devolve alvo de trilha e agulha; seleciona os clipes novos (se houver).
   // r: { sequenceId, saved, items?: [{ kind, nodeId, trackIndex, clipIndex }] }
   function restorePaste(r) {
-    return run(function () {
+    return run('restorePaste', function () {
       var seq = sequenceById(r.sequenceId), i;
       if (!seq) return { restored: false };
       var s = r.saved || {};
@@ -435,11 +447,11 @@ var Fluss = (function () {
       if (fast) { try { app.project.activeSequence = seq; } catch (e) {} }
       if (String(app.project.activeSequence ? app.project.activeSequence.sequenceID : '') !== String(seq.sequenceID)) app.project.openSequence(seq.sequenceID);
     }
-    if (String(app.project.activeSequence.sequenceID) !== String(seq.sequenceID)) throw new Error('Não consegui abrir a sequência ' + seq.name + '.');
+    if (String(app.project.activeSequence.sequenceID) !== String(seq.sequenceID)) fail('FLUSS_SEQUENCE_NOT_OPENED', 'Não consegui abrir a sequência ' + which(seq) + '.');
     var chosen = [], want = {}, i;
     for (i = 0; i < items.length; i++) {
       var c = clipAt(seq, items[i]);
-      if (!c) throw new Error('O clipe não está mais na sequência ' + seq.name + '.');
+      if (!c) fail('FLUSS_CLIP_GONE', 'O clipe não está mais na sequência ' + which(seq) + '.');
       chosen.push(c); want[String(c.nodeId)] = true;
     }
     function exact(sel) {
@@ -452,7 +464,7 @@ var Fluss = (function () {
       // Desmarca so o que esta selecionado (sem consultar todos os clipes da sequencia).
       for (i = 0; i < sel.length; i++) sel[i].setSelected(false, true);
       for (i = 0; i < chosen.length; i++) chosen[i].setSelected(true, true);
-      if (!exact(seq.getSelection())) throw new Error('A seleção não ficou só no clipe certo.');
+      if (!exact(seq.getSelection())) fail('FLUSS_SELECTION_NOT_SET', 'A seleção não ficou só no clipe certo.');
     }
     return chosen;
   }
@@ -468,12 +480,12 @@ var Fluss = (function () {
   }
 
   function toTarget(r) {
-    return run(function () {
+    return run('toTarget', function () {
       var helper = r.closeHelper && r.helperSequenceId && sequenceById(r.helperSequenceId);
       if (r.dropHelper) dropHelper(r.helperSequenceId);
       else if (helper && typeof helper.close === 'function') helper.close();
       var seq = sequenceById(r.sequenceId);
-      if (!seq) throw new Error('A sua sequência não existe mais.');
+      if (!seq) fail('FLUSS_SEQUENCE_GONE', 'A sua sequência não existe mais.');
       // open: troca pela openSequence (leva o foco para a Timeline); sem ela, pela atribuição (mais rápida).
       openAndSelect(seq, r.items, !r.open);
       return { sequenceId: String(app.project.activeSequence.sequenceID) };
@@ -483,13 +495,13 @@ var Fluss = (function () {
   // Le o alvo pelos ids, sem depender da selecao; diz tambem qual sequencia esta ativa.
   // r: { sequenceId, items }
   function readClip(r) {
-    return run(function () {
+    return run('readClip', function () {
       var seq = sequenceById(r.sequenceId);
-      if (!seq) throw new Error('A sequência do clipe não existe mais.');
+      if (!seq) fail('FLUSS_SEQUENCE_GONE', 'A sequência do clipe não existe mais.');
       var d = null, audio = null;
       for (var i = 0; i < r.items.length; i++) {
         var c = clipAt(seq, r.items[i]);
-        if (!c) throw new Error('O clipe não está mais na sequência ' + seq.name + '.');
+        if (!c) fail('FLUSS_CLIP_GONE', 'O clipe não está mais na sequência ' + which(seq) + '.');
         var x = describeClip(seq, c, r.items[i].kind);
         if (!d) d = x; else audio = x;
       }
@@ -501,9 +513,9 @@ var Fluss = (function () {
 
   // Abre a sequencia e deixa selecionados os itens pedidos (usado para devolver a selecao depois de uma falha).
   function select(r) {
-    return run(function () {
+    return run('select', function () {
       var seq = sequenceById(r.sequenceId);
-      if (!seq) throw new Error('Sequência não encontrada.');
+      if (!seq) fail('FLUSS_SEQUENCE_GONE', 'Sequência não encontrada.');
       openAndSelect(seq, r.items || [], false);
       return { selected: (r.items || []).length };
     });
@@ -530,11 +542,22 @@ var Fluss = (function () {
     return { kind: kind, nodeId: String(clip.nodeId), inTicks: String(clip.inPoint.ticks),
       startTicks: String(clip.start.ticks), endTicks: String(clip.end.ticks), components: comps };
   }
+  // Posicao no historico de desfazer (QE, sem documentacao). null se esta versao nao tiver ou nao der numero:
+  // quem usa decide sem ela (a deteccao compara o proprio clipe; o aquecimento nao roda).
+  function undoIndex() {
+    try {
+      if (qe.project && typeof qe.project.undoStackIndex === 'function') {
+        var n = qe.project.undoStackIndex();
+        if (typeof n === 'number' && !isNaN(n)) return n;
+      }
+    } catch (e) {}
+    return null;
+  }
   // r: { sequenceId, items, setCti? }
   function probeState(r) {
-    return run(function () {
+    return run('probeState', function () {
       var seq = sequenceById(r.sequenceId), parts = [], undone = false;
-      if (!seq) throw new Error('A sua sequência não existe mais.');
+      if (!seq) fail('FLUSS_SEQUENCE_GONE', 'A sua sequência não existe mais.');
       app.enableQE();
       // Desfazer pelo QE, na mesma chamada da leitura (sem ida e volta ao ajudante do menu).
       if (r.undo && qe.project && typeof qe.project.undo === 'function') { qe.project.undo(); undone = true; }
@@ -547,14 +570,44 @@ var Fluss = (function () {
       // A agulha só muda na sua sequência ativa (senão a detecção nem segue). Depois da leitura: mover a agulha
       // faz o Premiere redesenhar, e a leitura feita depois disso fica mais lenta.
       if (r.setCti !== undefined && r.setCti !== null && activeId === String(seq.sequenceID)) seq.setPlayerPosition(String(r.setCti));
-      return { parts: parts, undo: qe.project.undoStackIndex(), cti: String(seq.getPlayerPosition().ticks), ctiBefore: ctiBefore,
+      return { parts: parts, undo: undoIndex(), cti: String(seq.getPlayerPosition().ticks), ctiBefore: ctiBefore,
         undoUnsupported: !!r.undo && !undone, activeSequenceId: activeId };
+    });
+  }
+
+  // Marcador da leitura do cabecalho de efeito (veja src/selection-probe.cjs): poe (ou tira, com r.remove) um keyframe
+  // no tempo r.ticks (tempo da midia) em todas as propriedades animadas dos itens. Sem tocar em nada que ja tenha
+  // keyframe nesse tempo (o painel escolhe um tempo livre). Devolve a leitura, como probeState.
+  // r: { sequenceId, items, ticks, remove? }
+  function probeMark(r) {
+    return run('probeMark', function () {
+      var seq = sequenceById(r.sequenceId), parts = [], changed = 0;
+      if (!seq) fail('FLUSS_SEQUENCE_GONE', 'A sua sequência não existe mais.');
+      app.enableQE();
+      var at = new Time(); at.ticks = String(r.ticks);
+      for (var i = 0; i < r.items.length; i++) {
+        var clip = clipAt(seq, r.items[i]);
+        if (!clip) { parts.push(null); continue; }
+        for (var ci = 0; ci < clip.components.numItems; ci++) {
+          var comp = clip.components[ci];
+          for (var pi = 0; pi < comp.properties.numItems; pi++) {
+            var p = comp.properties[pi], tv = false, has = false;
+            try { tv = p.isTimeVarying(); } catch (e) {}
+            if (!tv) continue;
+            try { var ks = p.getKeys() || []; for (var k = 0; k < ks.length; k++) if (String(ks[k].ticks) === String(r.ticks)) has = true; } catch (e1) {}
+            if (r.remove && has) { p.removeKey(at); changed++; }
+            if (!r.remove && !has) { p.addKey(at); changed++; }
+          }
+        }
+        parts.push(probeClip(clip, r.items[i].kind));
+      }
+      return { parts: parts, undo: undoIndex(), changed: changed };
     });
   }
 
   // Fecha a aba da sequencia na timeline (a sequencia continua no projeto).
   function closeSequence(sequenceId) {
-    return run(function () {
+    return run('closeSequence', function () {
       var seq = sequenceById(sequenceId);
       if (!seq) return { closed: false };
       if (typeof seq.close !== 'function') return { closed: false, unsupported: true };
@@ -564,7 +617,7 @@ var Fluss = (function () {
   }
 
   function active() {
-    return run(function () {
+    return run('active', function () {
       var seq = app.project.activeSequence;
       if (!seq) return { sequenceId: '', selected: [] };
       var sel = seq.getSelection(), ids = [];
@@ -579,14 +632,14 @@ var Fluss = (function () {
   // Testado em 02/12/2026: o desfazer tira a sequencia e o que veio para a raiz, e o cache continua valendo.
   // r: { file, sequenceId }
   function warmFile(r) {
-    return run(function () {
+    return run('warmFile', function () {
       $.global.__flussWarmFiles = $.global.__flussWarmFiles || {};
       if ($.global.__flussWarmFiles[r.file]) return { skipped: 'ja aquecido' };
       if (!app.project || !app.project.path || !app.project.activeSequence) return { waiting: true };
       app.enableQE();
-      if (!qe.project || typeof qe.project.undo !== 'function') return { unsupported: true };
+      if (!qe.project || typeof qe.project.undo !== 'function' || undoIndex() === null) return { unsupported: true };
       var i, root = app.project.rootItem, active = String(app.project.activeSequence.sequenceID);
-      var u0 = qe.project.undoStackIndex(), n0 = app.project.sequences.numSequences, r0 = root.children.numItems;
+      var u0 = undoIndex(), n0 = app.project.sequences.numSequences, r0 = root.children.numItems;
       var known = {};
       for (i = 0; i < n0; i++) known[String(app.project.sequences[i].sequenceID)] = true;
       function added() {
@@ -599,14 +652,14 @@ var Fluss = (function () {
       app.project.importSequences(r.file, [r.sequenceId]);
       var got = added(), retried = false;
       // Importacao vazia (acontece as vezes pelo cache): a segunda chamada recarrega o arquivo e aquece de verdade.
-      if (got.length === 0 && qe.project.undoStackIndex() === u0) { app.project.importSequences(r.file, [r.sequenceId]); got = added(); retried = true; }
+      if (got.length === 0 && undoIndex() === u0) { app.project.importSequences(r.file, [r.sequenceId]); got = added(); retried = true; }
       var ms = new Date().getTime() - t0;
-      if (got.length === 0 && qe.project.undoStackIndex() === u0) return { ms: ms, imported: false };
+      if (got.length === 0 && undoIndex() === u0) return { ms: ms, imported: false };
       // So desfaz se o ultimo passo do historico for esta importacao.
-      if (got.length !== 1 || qe.project.undoStackIndex() === u0) throw new Error('Aquecimento: a importação não ficou como esperado; desfaça (Ctrl+Z) se aparecer uma sequência "Fluss Modelo".');
+      if (got.length !== 1 || undoIndex() === u0) fail('FLUSS_WARMUP_IMPORT_UNEXPECTED', 'Aquecimento: a importação não ficou como esperado; desfaça (Ctrl+Z) se aparecer uma sequência "Fluss Modelo".');
       qe.project.undo();
       var clean = app.project.sequences.numSequences === n0 && root.children.numItems === r0 && added().length === 0;
-      if (!clean) throw new Error('Aquecimento: o desfazer não tirou a importação; use Ctrl+Z.');
+      if (!clean) fail('FLUSS_WARMUP_UNDO_INCOMPLETE', 'Aquecimento: o desfazer não tirou a importação; use Ctrl+Z.');
       if (String(app.project.activeSequence ? app.project.activeSequence.sequenceID : '') !== active) {
         var back = sequenceById(active); if (back) { try { app.project.activeSequence = back; } catch (e) {} }
       }
@@ -620,7 +673,7 @@ var Fluss = (function () {
   // temporario aberto e fechado sem salvar: o projeto do usuario nao muda e o historico de desfazer fica limpo.
   // r: { tempProject, helperFile, sequenceId, check? }
   function warmup(r) {
-    return run(function () {
+    return run('warmup', function () {
       // Marca de aquecido: todos os arquivos (um arquivo novo na lista aquece de novo).
       var key = r.helperFile;
       for (var x = 0; r.extra && x < r.extra.length; x++) key += '|' + r.extra[x].file;
@@ -631,11 +684,11 @@ var Fluss = (function () {
       for (i = 0; i < app.projects.numProjects; i++)
         if (norm(app.projects[i].path) === norm(r.tempProject)) app.projects[i].closeDocument(false, false);
       var t0 = new Date().getTime();
-      if (!app.openDocument(r.tempProject, true, true, true, true)) throw new Error('Não consegui abrir o projeto de aquecimento.');
+      if (!app.openDocument(r.tempProject, true, true, true, true)) fail('FLUSS_WARMUP_OPEN_FAILED', 'Não consegui abrir o projeto de aquecimento.');
       var temp = null;
       for (i = 0; i < app.projects.numProjects; i++) if (norm(app.projects[i].path) === norm(r.tempProject)) temp = app.projects[i];
       try {
-        if (!temp) throw new Error('Projeto de aquecimento não apareceu.');
+        if (!temp) fail('FLUSS_WARMUP_TEMP_MISSING', 'Projeto de aquecimento não apareceu.');
         temp.importSequences(r.helperFile, [r.sequenceId]);
         // Outros arquivos fixos (ex.: o do Substituir), cada um com o id da sua sequência.
         for (i = 0; r.extra && i < r.extra.length; i++) temp.importSequences(r.extra[i].file, [r.extra[i].sequenceId]);
@@ -650,5 +703,5 @@ var Fluss = (function () {
   return { read: read, removeHelpers: removeHelpers, importHelper: importHelper, select: select, warmup: warmup, warmFile: warmFile,
     closeSequence: closeSequence, readClip: readClip, active: active, toTarget: toTarget,
     exportSequence: exportSequence, importSource: importSource, preparePaste: preparePaste, pasteState: pasteState, restorePaste: restorePaste,
-    probeState: probeState };
+    probeState: probeState, probeMark: probeMark };
 }());

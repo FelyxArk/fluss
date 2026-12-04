@@ -163,6 +163,9 @@ input[type=number]::-webkit-inner-spin-button,input[type=number]::-webkit-outer-
 .fc-resizer:hover::before,.fc-resizer:focus-visible::before,.fc.is-resizing-graph .fc-resizer::before { background:var(--fk-muted); }
 .fc-resizer:focus-visible { outline:1px solid var(--fk-muted); outline-offset:-2px; }
 .fc.is-resizing-graph { user-select:none; }
+/* O Selecionar tudo do Premiere também seleciona o texto do painel quando ele tem o foco: só os campos são selecionáveis. */
+body { user-select:none; }
+input { user-select:text; }
 .fc.is-resizing-graph * { cursor:row-resize !important; }
 @media (min-width:700px) {
   .fc-resizer { cursor:col-resize; }

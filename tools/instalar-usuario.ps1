@@ -50,4 +50,4 @@ foreach ($v in 9..20) {
   New-Item -Path $key -Force | Out-Null
   Set-ItemProperty -Path $key -Name 'PlayerDebugMode' -Value '1' -Type String
 }
-Write-Host 'Abra o Premiere Pro e use Janela > Extensoes > Fluss. (Testado no 2026 ou mais novo; 2023 a 2025 sem testes.)'
+Write-Host 'Abra o Premiere Pro e use Janela > Extensoes > Fluss. (Testado no 2026 ou mais novo; 2023 a 2025 funcionam do mesmo jeito, ainda sem testes.)'

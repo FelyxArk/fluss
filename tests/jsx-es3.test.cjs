@@ -21,3 +21,15 @@ test('jsx/fluss.jsx não usa palavra reservada do ES3 como chave ou propriedade'
   assert.deepStrictEqual(keys, [], 'chave sem aspas');
   assert.deepStrictEqual(dots, [], 'propriedade com ponto');
 });
+
+test('jsx: erro com código, função e (numa exceção do Premiere) a linha', () => {
+  const vm = require('vm');
+  const src = fs.readFileSync(path.join(__dirname, '..', 'jsx', 'fluss.jsx'), 'utf8');
+  const ctx = { app: { project: { activeSequence: null } } };
+  vm.runInNewContext(src + '\nthis.Fluss = Fluss;', ctx);
+  assert.deepStrictEqual(JSON.parse(ctx.Fluss.read()), { error: 'Nenhuma sequência ativa.', code: 'FLUSS_NO_ACTIVE_SEQUENCE', fn: 'read', line: null, premiere: false });
+  // Exceção que não é do Fluss (aqui, sequences ausente): código pela função.
+  const r = JSON.parse(ctx.Fluss.readClip({ sequenceId: 'x', items: [] }));
+  assert.strictEqual(r.code, 'FLUSS_SCRIPT_ERROR_IN_READCLIP');
+  assert.strictEqual(r.premiere, true);
+});

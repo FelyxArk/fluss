@@ -1,11 +1,11 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <ExtensionManifest Version="6.0"
   ExtensionBundleId="com.felix.fluss"
-  ExtensionBundleVersion="0.5.2"
+  ExtensionBundleVersion="0.5.3"
   ExtensionBundleName="Fluss"
   xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
   <ExtensionList>
-    <Extension Id="com.felix.fluss.panel" Version="0.5.2" />
+    <Extension Id="com.felix.fluss.panel" Version="0.5.3" />
   </ExtensionList>
   <ExecutionEnvironment>
     <HostList><Host Name="PPRO" Version="[14.0,99.9]" /></HostList>

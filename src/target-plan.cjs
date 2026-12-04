@@ -16,7 +16,8 @@ const LABELS = { motion: 'Motion', opacity: 'Opacity', volume: 'Volume', channel
 // fica com o valor do modelo (keepTemplate) e e conferido depois.
 const KEEP_TEMPLATE = {};
 
-function fail(message) { throw Object.assign(new Error(message), { refused: true }); }
+// Recusa com código (catálogo em src/error-codes.cjs).
+function fail(code, message) { throw Object.assign(new Error(message), { refused: true, code }); }
 const isPoint = v => Array.isArray(v) && v.length === 2;
 const metaOf = effect => isAudio(effect) ? audioParams(effect) : params(effect);
 
@@ -35,38 +36,38 @@ const itemOf = (kind, d) => {
 // includeStatic: inclui tambem os efeitos sem animacao, com os valores atuais do clipe
 // (Colar atributos cola os efeitos inteiros do clipe-modelo).
 function plan(read, bezier, { name, now = new Date(), includeStatic = false } = {}) {
-  if (!read || read.error) fail(read && read.error ? read.error : 'Não foi possível ler o clipe.');
+  if (!read || read.error) fail(read && read.code || 'FLUSS_PLAN_NO_READ', read && read.error ? read.error : 'Não foi possível ler o clipe.');
   const parts = partsOf(read), animatedNames = [], pathNotes = [], out = { video: [], audio: [] };
   let keyCount = 0;
   for (const kind of ['video', 'audio']) {
     const part = parts[kind];
     if (!part) continue;
     if (kind === 'audio' && BigInt(part.endTicks) - BigInt(part.startTicks) > BigInt(MAX_AUDIO_SECONDS) * TICKS_PER_SECOND)
-      fail(`O clipe de áudio tem mais de ${MAX_AUDIO_SECONDS / 60} minutos, o limite do clipe-modelo.`);
+      fail('FLUSS_AUDIO_TOO_LONG', `O clipe de áudio tem mais de ${MAX_AUDIO_SECONDS / 60} minutos, o limite do clipe-modelo.`);
     for (const comp of part.components || []) {
       if (!comp.effect) continue;
       const meta = metaOf(comp.effect);
       const animatedRows = comp.params.filter(p => p.timeVarying);
       if (!animatedRows.length && !includeStatic) continue;
-      if (comp.params.length > meta.length) fail(`${comp.name}: o Premiere mostra ${comp.params.length} propriedades e o modelo conhece ${meta.length}. Versão sem suporte.`);
+      if (comp.params.length > meta.length) fail('FLUSS_EFFECT_PARAMS_UNKNOWN', `${comp.name}: o Premiere mostra ${comp.params.length} propriedades e o modelo conhece ${meta.length}. Versão sem suporte.`);
       const fx = { effect: comp.effect, values: {}, animated: {}, keepTemplate: (KEEP_TEMPLATE[comp.effect] || []).slice() };
       meta.forEach((m, i) => {
         const row = comp.params[i];
         if (fx.keepTemplate.includes(m.id)) return;
         if (!row) { fx.keepTemplate.push(m.id); return; }
-        if (row.error) fail(`${comp.name} › ${row.name}: ${row.error}`);
+        if (row.error) fail('FLUSS_PARAM_READ_ERROR', `${comp.name} › ${row.name}: ${row.error}`);
         if (m.templateOnly) {
           // O arquivo nao guarda valor deles: o clipe precisa estar como o modelo (ex.: Mute e Bypass desligados).
-          if (row.timeVarying || row.value !== m.expect) fail(`${comp.name} › ${m.name} ligado ou animado ainda não é suportado.`);
+          if (row.timeVarying || row.value !== m.expect) fail('FLUSS_PARAM_TOGGLE_ANIMATED', `${comp.name} › ${m.name} ligado ou animado ainda não é suportado.`);
           fx.keepTemplate.push(m.id);
           return;
         }
-        if ((m.kind === 'point') !== isPoint(row.value)) fail(`${comp.name} › ${row.name}: a estrutura do efeito não bate com o modelo.`);
+        if ((m.kind === 'point') !== isPoint(row.value)) fail('FLUSS_PARAM_SHAPE_MISMATCH', `${comp.name} › ${row.name}: a estrutura do efeito não bate com o modelo.`);
         if (!row.timeVarying) { fx.values[m.id] = row.value; return; }
         const keys = row.keys || [];
-        if (keys.length < 2) fail(`${comp.name} › ${row.name || m.name} precisa de pelo menos 2 keyframes.`);
+        if (keys.length < 2) fail('FLUSS_TOO_FEW_KEYFRAMES', `${comp.name} › ${row.name || m.name} precisa de pelo menos 2 keyframes.`);
         const valid = m.kind === 'point' ? (v => isPoint(v) && v.every(n => typeof n === 'number' && isFinite(n))) : (v => typeof v === 'number' && isFinite(v));
-        if (!keys.every(k => valid(k.value))) fail(`${comp.name} › ${row.name || m.name}: valor de keyframe inválido.`);
+        if (!keys.every(k => valid(k.value))) fail('FLUSS_KEYFRAME_VALUE_INVALID', `${comp.name} › ${row.name || m.name}: valor de keyframe inválido.`);
         if (m.kind === 'point' && keys.length > 2) pathNotes.push(row.name);
         fx.animated[m.id] = { keys: keys.map(k => ({ ticks: k.ticks, value: k.value })), curves: bezier };
         animatedNames.push(`${LABELS[comp.effect] || comp.name} › ${row.name || m.name}`);
@@ -76,7 +77,7 @@ function plan(read, bezier, { name, now = new Date(), includeStatic = false } = 
     }
   }
   if (![...out.video, ...out.audio].some(fx => Object.keys(fx.animated).length))
-    fail('O clipe não tem keyframes em Motion, Opacity ou Volume. Crie pelo menos 2 keyframes na propriedade que vai receber a curva.');
+    fail('FLUSS_NOTHING_ANIMATED', 'O clipe não tem keyframes em Motion, Opacity ou Volume. Crie pelo menos 2 keyframes na propriedade que vai receber a curva.');
   const stamp = [now.getMonth() + 1, now.getDate()].map(n => String(n).padStart(2, '0')).join('') + '-' +
     [now.getHours(), now.getMinutes(), now.getSeconds()].map(n => String(n).padStart(2, '0')).join('');
   const primary = parts.video || parts.audio;
@@ -197,7 +198,7 @@ function chosenProperties(read, only) {
   if (!Array.isArray(only) || !only.length) return null;
   const all = animatedProperties(read), want = new Set(only.map(String));
   const chosen = all.filter(p => want.has(p.id));
-  if (!chosen.length) fail('As propriedades escolhidas não existem neste clipe. Clique em Ler alvo e escolha de novo.');
+  if (!chosen.length) fail('FLUSS_CHOSEN_NOT_FOUND', 'As propriedades escolhidas não existem neste clipe. Clique em Ler alvo e escolha de novo.');
   return chosen.length === all.length ? null : chosen;
 }
 // Substituir: efeito nativo animado (Colar atributos duplicaria o efeito) ou só parte das propriedades escolhida
@@ -209,17 +210,17 @@ function needsReplace(read, only) {
 }
 
 function planReplace(read, bezier, { name, only } = {}) {
-  if (!read || read.error) fail(read && read.error ? read.error : 'Não foi possível ler o clipe.');
-  if (typeof read.trackIndex !== 'number' || read.trackIndex < 0) fail('Não achei a trilha do clipe.');
+  if (!read || read.error) fail(read && read.code || 'FLUSS_PLAN_NO_READ', read && read.error ? read.error : 'Não foi possível ler o clipe.');
+  if (typeof read.trackIndex !== 'number' || read.trackIndex < 0) fail('FLUSS_TRACK_NOT_FOUND', 'Não achei a trilha do clipe.');
   const audioOnly = read.kind === 'audio';
   const linked = audioOnly ? [] : (read.linked || []).filter(l => l.kind === 'audio');
-  if (linked.length > 1) fail('O clipe tem mais de um clipe de áudio vinculado. Por enquanto o Substituir aceita só um.');
-  if (linked.length && !(linked[0].trackIndex >= 0)) fail('Não achei a trilha do áudio vinculado.');
+  if (linked.length > 1) fail('FLUSS_MANY_LINKED_AUDIO', 'O clipe tem mais de um clipe de áudio vinculado. Por enquanto o Substituir aceita só um.');
+  if (linked.length && !(linked[0].trackIndex >= 0)) fail('FLUSS_LINKED_TRACK_NOT_FOUND', 'Não achei a trilha do áudio vinculado.');
   for (const part of [read, read.audio].filter(Boolean))
     for (const comp of part.components || [])
-      for (const p of comp.params) if (p.timeVarying && p.error) fail(`${comp.name} › ${p.name}: ${p.error}`);
+      for (const p of comp.params) if (p.timeVarying && p.error) fail('FLUSS_PARAM_READ_ERROR', `${comp.name} › ${p.name}: ${p.error}`);
   const all = animatedProperties(read), chosen = chosenProperties(read, only) || all;
-  if (!chosen.length) fail('O clipe não tem keyframes que a curva possa mudar.');
+  if (!chosen.length) fail('FLUSS_NOTHING_TO_CURVE', 'O clipe não tem keyframes que a curva possa mudar.');
   const pos = d => ({ trackIndex: d.trackIndex, clipIndex: d.clipIndex, startTicks: d.startTicks, endTicks: d.endTicks, nodeId: d.nodeId });
   const video = audioOnly ? null : pos(read);
   const audio = audioOnly ? pos(read) : (linked.length ? pos(linked[0]) : null);
