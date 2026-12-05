@@ -1,3 +1,5 @@
 *.prproj binary
 *.wav binary
 *.png binary
+*.command text eol=lf
+cep/keys-mac.js text eol=lf

@@ -156,8 +156,11 @@ test('verify: igual passa; valor, tempo e clipe diferentes sao apontados', () =>
 });
 
 // Premiere simulado para cep/host.js.
-function simulate({ blend, tamperAfterPaste = false, wrongActive = false, projectOpen = true, settingsJson = null, copyFails = [], targetOverride = null, realTemplate = false, helperFor = null, selectAll = true, version = '26.1.0', warmFileResult = null, projectFile = null, undoCounter = 'ok', selectEffect = null, markInHistory = false } = {}) {
+function simulate({ blend, tamperAfterPaste = false, wrongActive = false, projectOpen = true, settingsJson = null, copyFails = [], targetOverride = null, realTemplate = false, helperFor = null, selectAll = true, version = '26.1.0', warmFileResult = null, projectFile = null, undoCounter = 'ok', selectEffect = null, markInHistory = false, platform = 'win32' } = {}) {
   const appData = fs.mkdtempSync(path.join(os.tmpdir(), 'fc-'));
+  // Pasta de dados do painel: %APPDATA%\Fluss no Windows, $HOME/Library/Application Support/Fluss no Mac.
+  const dataDir = platform === 'darwin' ? path.join(appData, 'Library', 'Application Support', 'Fluss') : path.join(appData, 'Fluss');
+  const spawns = [];
   const fakeRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'fc-root-'));
   // Só o que vai no pacote (sem tools/): um arquivo lido de fora do pacote falha aqui também.
   for (const d of ['src', 'cep', 'jsx', 'CSXS']) fs.cpSync(path.join(ROOT, d), path.join(fakeRoot, d), { recursive: true });
@@ -182,7 +185,7 @@ function simulate({ blend, tamperAfterPaste = false, wrongActive = false, projec
   // Número de versão do projeto em cada arquivo que o Premiere simulado importou (aquecimento e Aplicar).
   const projectVersions = [];
   const copyQueue = copyFails.slice();
-  if (settingsJson) { fs.mkdirSync(path.join(appData, 'Fluss'), { recursive: true }); fs.writeFileSync(path.join(appData, 'Fluss', 'settings.json'), JSON.stringify(settingsJson)); }
+  if (settingsJson) { fs.mkdirSync(dataDir, { recursive: true }); fs.writeFileSync(path.join(dataDir, 'settings.json'), JSON.stringify(settingsJson)); }
   const api = {
     read: () => target,
     // Substituir (Premiere anterior ao 26): a exportação simulada para aqui, o teste só confere o caminho escolhido.
@@ -263,10 +266,11 @@ function simulate({ blend, tamperAfterPaste = false, wrongActive = false, projec
     }
   } };
   const proc = Object.create(process, {
-    env: { value: Object.assign({}, process.env, { APPDATA: appData }) },
-    platform: { value: 'win32' }
+    env: { value: Object.assign({}, process.env, platform === 'darwin' ? { APPDATA: '', HOME: appData } : { APPDATA: appData }) },
+    platform: { value: platform }
   });
-  const fakeRequire = id => id === 'child_process' ? { spawn: () => {
+  const fakeRequire = id => id === 'child_process' ? { spawn: (cmd, args) => {
+    spawns.push({ cmd, args });
     const EventEmitter = require('node:events');
     const child = new EventEmitter(); child.stdout = new EventEmitter(); child.stderr = new EventEmitter();
     child.stdout.setEncoding = () => {};
@@ -282,6 +286,7 @@ function simulate({ blend, tamperAfterPaste = false, wrongActive = false, projec
           hist.push({ type: 'effect', removed }); probeUndo++;
         }
         if (request.ids.includes(57643)) undoOne();
+        if (request.ids.includes(90001)) log.push('keys deselect');
         setImmediate(() => child.stdout.emit('data', '{"ok":true}\n')); return;
       }
       log.push('keys ' + action + (focus ? ' +timeline' : ''));
@@ -299,9 +304,9 @@ function simulate({ blend, tamperAfterPaste = false, wrongActive = false, projec
   } } : require(id);
   vm.runInNewContext(fs.readFileSync(path.join(fakeRoot, 'cep', 'host.js'), 'utf8'), { window, require: fakeRequire, process: proc, setImmediate, setTimeout, clearTimeout, setInterval, clearInterval, location: {} });
   const cleanup = () => { fs.rmSync(appData, { recursive: true, force: true }); fs.rmSync(fakeRoot, { recursive: true, force: true }); };
-  const errorsFile = path.join(appData, 'Fluss', 'erros.jsonl');
+  const errorsFile = path.join(dataDir, 'erros.jsonl');
   const errors = () => (fs.existsSync(errorsFile) ? fs.readFileSync(errorsFile, 'utf8').split('\n').filter(Boolean).map(l => JSON.parse(l)) : []);
-  return { host: window.FlussHost, log, files, statuses, cleanup, errors, projectVersions, qeUndos: () => qeUndos, probe: () => ({ marks: marks.size, undo: probeUndo, hist: hist.length }), open: () => { projectOpen = true; }, helpers: path.join(appData, 'Fluss', 'helpers') };
+  return { host: window.FlussHost, log, files, statuses, cleanup, errors, projectVersions, qeUndos: () => qeUndos, probe: () => ({ marks: marks.size, undo: probeUndo, hist: hist.length }), open: () => { projectOpen = true; }, helpers: path.join(dataDir, 'helpers'), spawns };
 }
 
 test('painel: aplica com Copiar do clipe-modelo e Colar atributos no destino, nessa ordem', async () => {
@@ -658,6 +663,38 @@ test('painel (Colar atributos): sem keyframes selecionados no Effect Controls, n
   for (const part of ['Copiar + Colar no Effect Controls não mudou o clipe nem o histórico', 'causa: resultado=none motivo=nopaste animadas=', 'Fluss ' + version, 'Premiere 26', 'detected=none', 'detectWhy=nopaste', 'detectUndo=3/3', 'detectMenu=32599', 'detectParts=1', 'etapas: read_target'])
     assert.ok(e.detail.includes(part), part + ' em ' + e.detail);
   assert.ok(!JSON.stringify(e).includes('A001'), 'o relatório não leva o nome do clipe');
+  s.cleanup();
+});
+
+test('Windows: ajudante pelo PowerShell (keys.ps1), sem foco nem Deselect All extras', async () => {
+  const s = simulate();
+  const r = await (await s.host.apply({ bezier: B })).check;
+  assert.ok(r.ok, r.message);
+  assert.match(r.message, /Ctrl\+Z desfaz/);
+  assert.deepStrictEqual(s.spawns.map(x => [x.cmd, path.basename(x.args[x.args.length - 1])]), [['powershell.exe', 'keys.ps1']]);
+  assert.ok(!s.log.includes('keys focus') && !s.log.includes('keys deselect'));
+  s.cleanup();
+});
+
+test('Mac: ajudante pelo osascript (keys-mac.js), Deselect All depois da leitura e foco na Timeline antes de cada colagem', async () => {
+  const s = simulate({ platform: 'darwin' });
+  const r = await (await s.host.apply({ bezier: B })).check;
+  assert.ok(r.ok, r.message);
+  assert.match(r.message, /Cmd\+Z desfaz/);
+  assert.strictEqual(JSON.stringify(s.spawns.map(x => [x.cmd, x.args.slice(0, 2), path.basename(x.args[x.args.length - 1])])), JSON.stringify([['/usr/bin/osascript', ['-l', 'JavaScript'], 'keys-mac.js']]));
+  assert.deepStrictEqual(s.log, ['keys ping', 'keys deselect', 'import', 'select helper', 'keys copy', 'keys focus', 'select n1', 'keys focus', 'keys paste', 'reread video']);
+  s.cleanup();
+});
+
+test('Mac: sem seleção, repete o Copiar/Colar uma vez, recusa pedindo nova seleção e grava o erro em ~/Library/Application Support/Fluss', async () => {
+  const s = simulate({ platform: 'darwin', selectAll: false });
+  const r = await s.host.apply({ bezier: B });
+  assert.strictEqual(r.ok, false);
+  assert.match(r.message, /selecione de novo/);
+  assert.ok(!s.log.includes('import') && !s.log.includes('keys paste'));
+  const [e] = s.errors();
+  assert.strictEqual(e.code, 'FLUSS_SELECTION_NOT_PASTED');
+  for (const part of ['platform=mac', 'detectRetry=2']) assert.ok(e.detail.includes(part), part + ' em ' + e.detail);
   s.cleanup();
 });
 

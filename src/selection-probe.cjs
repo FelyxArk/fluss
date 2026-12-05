@@ -15,7 +15,8 @@
 
 // Menu do Premiere: Copy, Paste e Undo têm os ids padrão do Windows. Os itens de painel (Window › Effect Controls)
 // mudam de id entre sessões (32599 num dia, 32597 no outro): são sempre procurados pelo texto, sem id de reserva.
-const MENU = { copy: 57634, paste: 57637, undo: 57643 };
+// deselect (Edit › Deselect All) só existe no ajudante do Mac (cep/keys-mac.js), que acha os itens pelo nome.
+const MENU = { copy: 57634, paste: 57637, undo: 57643, deselect: 90001 };
 const EFFECT_CONTROLS_NAMES = ['Effect Controls', 'Controles de efeito', 'Controles de efeitos', 'Controles de efectos',
   'Options d\'effet', 'Effekteinstellungen', 'Controlli effetti', 'エフェクトコントロール', '효과 컨트롤', '效果控件',
   '效果控制項', 'Элементы управления эффектами', 'Efekt Denetimleri', 'Ustawienia efektów', 'Effectbesturingselementen'];

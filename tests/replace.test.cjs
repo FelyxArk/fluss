@@ -218,13 +218,14 @@ function clip4Read(nodeId = 'n4') {
     components: [opacityFx, transform([[914456685542400 / S, 0], [914579582716800 / S, 100]])]
   };
 }
-function simulateReplace({ copyFails = [], pasteGoesToProject = false, pasteIgnored = false, tamper = false, expectOnly = null, makeRead = clip4Read, selection = 'all', undoFails = false, settings = null, qeUndo = true } = {}) {
+function simulateReplace({ copyFails = [], pasteGoesToProject = false, pasteIgnored = false, tamper = false, expectOnly = null, makeRead = clip4Read, selection = 'all', undoFails = false, settings = null, qeUndo = true, importEmpty = 0, ctiCheck = true } = {}) {
   const appData = fs.mkdtempSync(path.join(os.tmpdir(), 'fc-'));
   const fakeRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'fc-root-'));
   for (const d of ['src', 'cep', 'jsx']) fs.cpSync(path.join(ROOT, d), path.join(fakeRoot, d), { recursive: true });
   fs.mkdirSync(path.join(fakeRoot, 'template'));
   fs.writeFileSync(path.join(fakeRoot, 'template', 'FlussModelo.prproj'), zlib.gzipSync('<x/>'));
-  const log = [], copyQueue = copyFails.slice();
+  const log = [], copyQueue = copyFails.slice(), imports = [];
+  let emptyLeft = importEmpty;
   if (settings) { fs.mkdirSync(path.join(appData, 'Fluss'), { recursive: true }); fs.writeFileSync(path.join(appData, 'Fluss', 'settings.json'), JSON.stringify(settings)); }
   let current = makeRead(), sequences = 10, pasted = false, targeting = null, cti = '0';
   // Effect Controls simulado: `selection` é a posição (no Transform) da propriedade selecionada; colar a seleção
@@ -242,7 +243,9 @@ function simulateReplace({ copyFails = [], pasteGoesToProject = false, pasteIgno
     exportSequence: r => { log.push('export'); assert.strictEqual(r.sequenceId, SEQ); fs.copyFileSync(FIXTURE, r.file); return { ms: 60 }; },
     importSource: r => {
       log.push('import');
+      imports.push({ file: path.basename(r.file), id: r.sequenceId });
       const saved = helper.load(r.file);
+      if (emptyLeft > 0) { emptyLeft--; return { error: 'A sequência auxiliar não foi importada (0 novas).', code: 'FLUSS_IMPORT_EMPTY', fn: 'importSource', line: 312 }; }
       assert.ok(saved.includes(`<Sequence ObjectUID="${r.sequenceId}"`) && !saved.includes(SEQ));
       assert.deepStrictEqual(r.items, [{ kind: 'video', trackIndex: 0 }]);
       // A cópia exportada só tem o clipe 4, e com a curva (Bézier).
@@ -259,7 +262,7 @@ function simulateReplace({ copyFails = [], pasteGoesToProject = false, pasteIgno
     preparePaste: r => {
       log.push('prepare ' + r.items.map(i => i.kind + i.trackIndex).join('+') + ' @' + r.startTicks);
       // A detecção já devolveu a agulha: o que fica guardado é a agulha original.
-      assert.strictEqual(cti, '0', 'a agulha voltou antes do Colar');
+      if (ctiCheck) assert.strictEqual(cti, '0', 'a agulha voltou antes do Colar');
       targeting = 'so V1'; cti = r.startTicks;
       return { sequenceId: SEQ, saved: { video: [true, true, false], audio: [true], cti: '123' }, sequences };
     },
@@ -314,8 +317,38 @@ function simulateReplace({ copyFails = [], pasteGoesToProject = false, pasteIgno
   } } : require(id);
   vm.runInNewContext(fs.readFileSync(path.join(fakeRoot, 'cep', 'host.js'), 'utf8'), { window, require: fakeRequire, process: proc, setImmediate, setTimeout, clearTimeout, setInterval, clearInterval, location: {} });
   const cleanup = () => { fs.rmSync(appData, { recursive: true, force: true }); fs.rmSync(fakeRoot, { recursive: true, force: true }); };
-  return { host: window.FlussHost, log, cleanup, state: () => ({ targeting, cti }), helperDir: path.join(appData, 'Fluss', 'helpers') };
+  return { host: window.FlussHost, log, imports, cleanup, state: () => ({ targeting, cti }), helperDir: path.join(appData, 'Fluss', 'helpers') };
 }
+
+test('relatórios 05/12: importação vazia do Substituir tenta de novo com arquivo e id novos, e a sessão segue assim', async () => {
+  const s = simulateReplace({ importEmpty: 1, ctiCheck: false });
+  const r = await (await s.host.apply({ bezier: CURVE })).check;
+  assert.ok(r.ok, r.message);
+  assert.strictEqual(s.imports.length, 2);
+  assert.strictEqual(s.imports[0].file, 'Fluss_Substituir_atual.prproj');
+  assert.match(s.imports[1].file, /^Fluss_Substituir_\d{4}-\d{6}-\d+\.prproj$/);
+  assert.notStrictEqual(s.imports[1].id, s.imports[0].id);
+  assert.match(s.imports[1].id, /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-8[0-9a-f]{3}-[0-9a-f]{12}$/);
+  // Próxima aplicação: direto num arquivo novo (uma importação só), e o arquivo da anterior foi apagado.
+  // (o simulador não serve para duas colagens seguidas: daqui só interessa o que foi importado)
+  const r2 = await s.host.apply({ bezier: CURVE });
+  if (r2.check) await r2.check;
+  assert.strictEqual(s.imports.length, 3);
+  assert.match(s.imports[2].file, /^Fluss_Substituir_\d{4}-\d{6}-\d+\.prproj$/);
+  assert.notStrictEqual(s.imports[2].file, s.imports[1].file);
+  assert.ok(!fs.existsSync(path.join(s.helperDir, s.imports[1].file)), 'arquivo da aplicação anterior apagado');
+  s.cleanup();
+});
+
+test('relatórios 05/12: duas importações vazias seguidas ainda falham com o código de sempre', async () => {
+  const s = simulateReplace({ importEmpty: 2 });
+  const r = await s.host.apply({ bezier: CURVE });
+  const fin = r.check ? await r.check : r;
+  assert.ok(!fin.ok);
+  assert.strictEqual(s.imports.length, 2);
+  assert.match(fin.message, /não foi importada/);
+  s.cleanup();
+});
 
 test('deteccao: sem desfazer pelo QE, desfaz pelo menu Edit › Undo e segue', async () => {
   const s = simulateReplace({ qeUndo: false });

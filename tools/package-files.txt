@@ -8,6 +8,7 @@ ui\curves.js
 jsx\fluss.jsx
 cep\host.js
 cep\keys.ps1
+cep\keys-mac.js
 src\apply-timing.cjs
 src\error-codes.cjs
 src\error-log.cjs

@@ -13,7 +13,7 @@ const LABELS = {
 };
 // Substituir (efeitos nativos): as mesmas etapas têm outro conteúdo.
 const REPLACE_LABELS = { model_build: 'Montar cópia', model_write: 'Gravar cópia', import_helper: 'Importar cópia',
-  verify_helper: 'Conferir cópia', to_target: 'Alvo e agulha', paste: 'Colar (Ctrl+V)' };
+  verify_helper: 'Conferir cópia', to_target: 'Alvo e agulha', paste: 'Colar' };
 function clock() {
   const t = process.hrtime();
   return t[0] * 1000 + t[1] / 1e6;

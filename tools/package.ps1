@@ -1,5 +1,6 @@
 # Monta o pacote de distribuicao em dist\: so o que o painel usa (sem testes, ferramentas, rascunhos, copias de
-# seguranca do modelo nem .debug). Gera dist\Fluss-<versao>.zip com Instalar.cmd / Instalar.ps1.
+# seguranca do modelo nem .debug). Gera dist\Fluss-<versao>.zip com Instalar.cmd / Instalar.ps1 (Windows) e
+# Instalar-Mac.command / Remover-Mac.command (Mac).
 # Se houver ZXPSignCmd.exe e um certificado (.p12), tambem gera o .zxp assinado:
 #   .\tools\package.ps1 -Sign -Cert C:\certs\frey.p12 -Password ****
 param([switch]$Sign, [string]$Cert, [string]$Password, [string]$ZxpSignCmd = 'ZXPSignCmd.exe')
@@ -36,22 +37,38 @@ Set-Content -LiteralPath (Join-Path $stage 'Remover.cmd') -Encoding ASCII -Value
   'powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0Instalar.ps1" -Remover',
   'pause'
 )
+# Mac: os instaladores vao com finais de linha LF (o bash nao aceita CRLF); a permissao de execucao vem no zip.
+$lf = New-Object Text.UTF8Encoding $false
+$mac = (Get-Content -Raw -LiteralPath (Join-Path $PSScriptRoot 'instalar-mac.command')) -replace "`r`n", "`n"
+[IO.File]::WriteAllText((Join-Path $stage 'Instalar-Mac.command'), $mac, $lf)
+$remover = '#!/bin/bash' + "`n" + 'exec "$(cd "$(dirname "$0")" && pwd)/Instalar-Mac.command" --remover' + "`n"
+[IO.File]::WriteAllText((Join-Path $stage 'Remover-Mac.command'), $remover, $lf)
 Set-Content -LiteralPath (Join-Path $stage 'LEIA-ME.txt') -Encoding UTF8 -Value @(
-  "Fluss $version - painel de curvas para o Premiere Pro (Windows). Testado no 2026 ou mais novo; 2023 a 2025 funcionam do mesmo jeito, ainda sem testes.",
+  "Fluss $version - painel de curvas para o Premiere Pro (Windows e Mac). Testado no 2026 ou mais novo; 2023 a 2025 funcionam do mesmo jeito, ainda sem testes.",
   '',
+  'WINDOWS',
   '1. Feche o Premiere.',
   '2. Clique duas vezes em Instalar.cmd.',
   "3. Abra o Premiere: Janela > Extens$([char]0xF5)es > Fluss.",
+  'Para remover: feche o Premiere e clique duas vezes em Remover.cmd.',
   '',
-  'Para remover: feche o Premiere e clique duas vezes em Remover.cmd.'
+  'MAC',
+  '1. Feche o Premiere.',
+  "2. Clique duas vezes em Instalar-Mac.command (se o macOS bloquear: bot$([char]0xE3)o direito > Abrir).",
+  "3. Abra o Premiere: Janela > Extens$([char]0xF5)es > Fluss.",
+  "4. No primeiro Aplicar, libere o Premiere em Ajustes do Sistema > Privacidade e Seguran$([char]0xE7)a > Acessibilidade e reabra o Premiere.",
+  'Para remover: feche o Premiere e clique duas vezes em Remover-Mac.command.'
 )
 
 $zip = Join-Path $dist "Fluss-$version.zip"
 if (Test-Path $zip) { Remove-Item -LiteralPath $zip -Force }
-# tar.exe do Windows grava o zip com barras normais (o Compress-Archive do PowerShell 5.1 usa barras invertidas,
-# que quebram a extracao fora do Windows).
+# Python grava o zip com barras normais e os .command executaveis (tools\zip-package.py). Sem Python, o tar.exe do
+# Windows (barras normais, sem a permissao de execucao: no Mac, bash Instalar-Mac.command no Terminal). O
+# Compress-Archive do PowerShell 5.1 usa barras invertidas, que quebram a extracao fora do Windows.
+$python = Get-Command python, py -ErrorAction SilentlyContinue | Select-Object -First 1
 $tar = Join-Path $env:SystemRoot 'System32\tar.exe'
-if (Test-Path $tar) { & $tar -a -c -f $zip -C $dist 'Fluss'; if ($LASTEXITCODE) { throw 'tar falhou' } }
+if ($python) { & $python.Source (Join-Path $PSScriptRoot 'zip-package.py') $dist $zip; if ($LASTEXITCODE) { throw 'zip falhou' } }
+elseif (Test-Path $tar) { Write-Warning 'Sem Python: Instalar-Mac.command vai sem permissao de execucao.'; & $tar -a -c -f $zip -C $dist 'Fluss'; if ($LASTEXITCODE) { throw 'tar falhou' } }
 else { Compress-Archive -Path $stage -DestinationPath $zip }
 Write-Host "Pacote: $zip"
 

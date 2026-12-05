@@ -8,21 +8,25 @@ const CODES = {
   // Painel e infraestrutura
   FLUSS_PANEL_START_FAILED: 'Os módulos do painel não carregaram ao abrir (arquivo faltando ou com erro na instalação).',
   FLUSS_TEMPLATE_MISSING: 'Falta o projeto-modelo template\\FlussModelo.prproj na instalação.',
-  FLUSS_NOT_WINDOWS: 'Os comandos de menu do Premiere (Copiar, Colar, Desfazer) só existem no Windows.',
+  FLUSS_NOT_WINDOWS: 'Os comandos de menu do Premiere (Copiar, Colar, Desfazer) só existem no Windows e no macOS; este sistema não tem ajudante.',
   FLUSS_SCRIPT_NOT_LOADED: 'O ExtendScript do Fluss não respondeu: o jsx não carregou no Premiere ou o objeto Fluss não existe.',
   FLUSS_SCRIPT_BAD_REPLY: 'O ExtendScript respondeu algo que não é JSON.',
   FLUSS_READ_EMPTY: 'A leitura do clipe voltou vazia.',
 
-  // Ajudante do menu (cep/keys.ps1)
-  FLUSS_AGENT_START_FAILED: 'O PowerShell do ajudante de menu não abriu.',
-  FLUSS_AGENT_CLOSED: 'O ajudante de menu (PowerShell) fechou no meio de um comando.',
+  // Ajudante do menu (cep/keys.ps1 no Windows, cep/keys-mac.js pelo osascript no macOS)
+  FLUSS_AGENT_START_FAILED: 'O ajudante de menu (PowerShell no Windows, osascript no macOS) não abriu.',
+  FLUSS_AGENT_CLOSED: 'O ajudante de menu (PowerShell ou osascript) fechou no meio de um comando.',
   FLUSS_AGENT_TIMEOUT: 'O ajudante de menu não respondeu em 15 s (Premiere travado ou diálogo aberto).',
   FLUSS_AGENT_BAD_REPLY: 'O ajudante de menu respondeu algo que não é JSON.',
   FLUSS_AGENT_PREMIERE_NOT_FOUND: 'O ajudante não achou o processo "Adobe Premiere Pro" com janela.',
-  FLUSS_AGENT_KEYS_HELD: 'Shift, Ctrl ou Alt ficaram pressionados por 4 s; o ajudante não manda comandos com tecla presa.',
-  FLUSS_AGENT_NOT_FOREGROUND: 'O Windows não deixou o Premiere vir para o primeiro plano em 1,5 s.',
-  FLUSS_AGENT_UNKNOWN_ACTION: 'O painel pediu ao ajudante um comando que ele não conhece (versões misturadas de host.js e keys.ps1).',
+  FLUSS_AGENT_KEYS_HELD: 'Shift, Ctrl, Alt (ou Option e Command no Mac) ficaram pressionados por 4 s; o ajudante não manda comandos com tecla presa.',
+  FLUSS_AGENT_NOT_FOREGROUND: 'O sistema não deixou o Premiere vir para o primeiro plano em 1,5 s.',
+  FLUSS_AGENT_UNKNOWN_ACTION: 'O painel pediu ao ajudante um comando que ele não conhece (versões misturadas de host.js e do ajudante).',
   FLUSS_PASTE_DIALOG_NOT_OPENED: 'Edit › Paste Attributes foi enviado, mas o diálogo não abriu em 4 s.',
+  // Só no macOS (cep/keys-mac.js)
+  FLUSS_MAC_ACCESSIBILITY: 'O macOS não deu permissão de Acessibilidade: libere o Adobe Premiere Pro em Ajustes do Sistema › Privacidade e Segurança › Acessibilidade e reabra o Premiere.',
+  FLUSS_MAC_MENU_NOT_FOUND: 'O ajudante do Mac não achou o menu ou o item pelo nome (idioma sem suporte ou menu mudado nesta versão do Premiere).',
+  FLUSS_MAC_MENU_NOT_PRESSED: 'O item do menu do Premiere não respondeu ao clique da Acessibilidade (AXPress).',
   FLUSS_PASTE_DIALOG_NOT_CLOSED: 'O Enter foi enviado ao diálogo Paste Attributes, mas ele não fechou em 4 s.',
 
   // Leitura do alvo (jsx read)

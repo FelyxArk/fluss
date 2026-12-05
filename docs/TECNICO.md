@@ -100,6 +100,18 @@ Se no seu Premiere o Copiar não chegar à Timeline, crie `%APPDATA%\Fluss\setti
 
 No SendKeys, `+` é Shift, `^` é Ctrl, `%` é Alt e `{F2}` é a tecla F2.
 
+## macOS (0.5.4)
+
+Contribuição de um usuário de Mac da comunidade, feita sobre a 0.5.0 e integrada na 0.5.4 sem mudar o caminho do Windows. O fluxo é o mesmo; muda o ajudante e alguns cuidados:
+
+- **Ajudante:** `cep/keys-mac.js` (JavaScript for Automation, rodado por `/usr/bin/osascript -l JavaScript`) fala o mesmo protocolo do `keys.ps1` (uma linha JSON por pedido). Os comandos são cliques nos itens de menu pela Acessibilidade (AXPress), procurados pelo texto (vários idiomas); os ids são `ax:[caminho]`, e 57634/57637/57643 (Copiar/Colar/Desfazer) e 90001 (Deselect All) são traduzidos para os itens do Mac. O Copiar é conferido pelo `changeCount` da área de transferência; o diálogo Colar atributos é achado pela lista de janelas e confirmado pelo botão OK. Precisa do Premiere liberado em Privacidade e Segurança › Acessibilidade (`FLUSS_MAC_ACCESSIBILITY`).
+- **Foco:** no Mac o Colar só chega à Timeline com ela em foco. Antes de cada colagem, o painel manda `focus` (Window › Timelines › sua sequência).
+- **Leitura da seleção:** logo depois do clique no painel, o primeiro Copiar/Colar no Effect Controls costuma se perder; o painel espera até 0,6 s, repete uma vez (até 3 s) e lê de novo antes de comparar. O desfazer volta até 5 passos (3 no Windows).
+- **Colar atributos:** com keyframes selecionados no Effect Controls o Premiere do Mac não abre o diálogo; depois da leitura, o painel limpa a seleção (Edit › Deselect All com o Effect Controls em foco). Por isso a seleção some depois de cada aplicação. Se o diálogo não abrir por automação naquele Mac, `{ "macReplace": true }` no `settings.json` manda tudo pelo Substituir.
+- **Painel:** o divisor e as alças do gráfico usam eventos de mouse (no Chromium do CEP no Mac, `pointerdown`/`pointerup` não chegam certos); o arrasto segue pela janela inteira, também no Windows.
+- **Arquivos:** `~/Library/Application Support/Fluss` (registro de erros e `settings.json`); instalador `Instalar-Mac.command` copia para `~/Library/Application Support/Adobe/CEP/extensions/com.felix.fluss` e liga o `PlayerDebugMode` (CSXS 9 a 20).
+- **Esperas maiores:** a troca no Substituir espera até 5 s (2,5 s no Windows).
+
 ## Diálogo Colar atributos
 
 O painel confirma o diálogo com Enter e usa as opções que estiverem marcadas nele. No Premiere 26, elas vêm assim: Scale Attribute Times, Motion, Opacity, Time Remapping e Unassigned Masks. Como o clipe-modelo tem a mesma duração do seu clipe, escalar os tempos não muda nada. **Time Remapping e Unassigned Masks também são colados.** Se o seu clipe tiver remapeamento de tempo ou máscaras, desmarque essas opções no diálogo (Editar › Colar atributos) antes de aplicar; confira se o Premiere mantém a escolha nas próximas vezes.
@@ -166,7 +178,7 @@ Depois abra o Premiere em **Janela › Extensões › Fluss**. Depois de atualiz
 .\tools\package.ps1
 ```
 
-Gera `dist\Fluss-<versão>.zip` só com o que o painel usa (sem testes, ferramentas, cópias do modelo nem `.debug`), com `Instalar.cmd`, `Remover.cmd` e um `LEIA-ME.txt`. O instalador copia o painel para `%APPDATA%\Adobe\CEP\extensions\com.felix.fluss`, liga o `PlayerDebugMode` (CSXS 9 a 20, porque o painel não é assinado) e recusa se o Premiere estiver aberto. Com um certificado e o `ZXPSignCmd.exe` da Adobe, `.\tools\package.ps1 -Sign -Cert arquivo.p12 -Password …` também gera o `.zxp` assinado.
+Gera `dist\Fluss-<versão>.zip` só com o que o painel usa (sem testes, ferramentas, cópias do modelo nem `.debug`), com `Instalar.cmd`, `Remover.cmd`, `Instalar-Mac.command`, `Remover-Mac.command` e um `LEIA-ME.txt`. O zip é gravado pelo `tools/zip-package.py` (Python), para os `.command` irem executáveis; sem Python, vai pelo `tar.exe`. O instalador copia o painel para `%APPDATA%\Adobe\CEP\extensions\com.felix.fluss`, liga o `PlayerDebugMode` (CSXS 9 a 20, porque o painel não é assinado) e recusa se o Premiere estiver aberto. Com um certificado e o `ZXPSignCmd.exe` da Adobe, `.\tools\package.ps1 -Sign -Cert arquivo.p12 -Password …` também gera o `.zxp` assinado.
 
 ## Arquivos
 
@@ -176,6 +188,7 @@ Gera `dist\Fluss-<versão>.zip` só com o que o painel usa (sem testes, ferramen
 | `ui/` | Janela: curva, gráfico de velocidade, porcentagens, curvas prontas, favoritos e prévia. Também abre no navegador, sem o Premiere |
 | `cep/host.js` | Fluxo do Aplicar |
 | `cep/keys.ps1` | Comandos de menu do Premiere (Copiar, Colar, Colar atributos, Desfazer, Effect Controls), com as conferências |
+| `cep/keys-mac.js` | O mesmo no Mac, pela Acessibilidade (contribuição da comunidade) |
 | `jsx/fluss.jsx` | ExtendScript: ler o clipe, importar a sequência auxiliar e selecionar clipes |
 | `src/helper-project.cjs` | Grava a curva no clipe-modelo (`.prproj`) |
 | `src/error-codes.cjs` | Catálogo dos códigos de erro (o que cada um significa) |
@@ -183,7 +196,7 @@ Gera `dist\Fluss-<versão>.zip` só com o que o painel usa (sem testes, ferramen
 | `src/target-plan.cjs` | Leitura do clipe → pedido, recusas e conferências (Colar atributos e Substituir) |
 | `src/overwrite-project.cjs` | Substituir: monta a fonte a partir da sequência exportada, com a curva |
 | `src/curve.js`, `src/preset-builder.cjs` | Matemática da curva e formato dos keyframes do Premiere |
-| `tools/` | Pacote de distribuição (`package.ps1`, `instalar-usuario.ps1`), modelos de efeito, extrator e gerador dos presets de teste |
+| `tools/` | Pacote de distribuição (`package.ps1`, `instalar-usuario.ps1`, `instalar-mac.command`, `zip-package.py`), modelos de efeito, extrator e gerador dos presets de teste |
 | `tests/` | `node --test tests/*.test.cjs` (testes incluindo os fluxos do Aplicar e do Substituir com o Premiere simulado; `tests/fixtures/` tem uma sequência exportada pelo Premiere 26) |
 | `tools/cep-eval.cjs`, `.debug` | Desenvolvimento: executa ExtendScript no painel aberto pela porta de depuração 8099 (crie o `.debug` só no seu PC; ele fica fora do Git e do pacote). |
 | `tools/limpar-caminhos.cjs` | Tira de um `.prproj` os caminhos do PC onde ele foi salvo |

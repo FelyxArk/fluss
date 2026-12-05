@@ -23,6 +23,8 @@ var Fluss = (function () {
   }
   // Erro com código (o mesmo código para o mesmo problema; catálogo em src/error-codes.cjs).
   function fail(code, msg) { var e = new Error(msg); e.flussCode = code; throw e; }
+  // Desfazer com o atalho de cada sistema, nas mensagens.
+  function undoKey() { return String($.os).indexOf("Mac") >= 0 ? "Cmd+Z" : "Ctrl+Z"; }
   // Toda resposta com erro leva o código, a função e a linha. Exceção do próprio Premiere (sem código do Fluss):
   // FLUSS_SCRIPT_ERROR_IN_<FUNÇÃO>, com a mensagem original.
   function run(name, fn) {
@@ -656,10 +658,10 @@ var Fluss = (function () {
       var ms = new Date().getTime() - t0;
       if (got.length === 0 && undoIndex() === u0) return { ms: ms, imported: false };
       // So desfaz se o ultimo passo do historico for esta importacao.
-      if (got.length !== 1 || undoIndex() === u0) fail('FLUSS_WARMUP_IMPORT_UNEXPECTED', 'Aquecimento: a importação não ficou como esperado; desfaça (Ctrl+Z) se aparecer uma sequência "Fluss Modelo".');
+      if (got.length !== 1 || undoIndex() === u0) fail('FLUSS_WARMUP_IMPORT_UNEXPECTED', 'Aquecimento: a importação não ficou como esperado; desfaça (' + undoKey() + ') se aparecer uma sequência "Fluss Modelo".');
       qe.project.undo();
       var clean = app.project.sequences.numSequences === n0 && root.children.numItems === r0 && added().length === 0;
-      if (!clean) fail('FLUSS_WARMUP_UNDO_INCOMPLETE', 'Aquecimento: o desfazer não tirou a importação; use Ctrl+Z.');
+      if (!clean) fail('FLUSS_WARMUP_UNDO_INCOMPLETE', 'Aquecimento: o desfazer não tirou a importação; use ' + undoKey() + '.');
       if (String(app.project.activeSequence ? app.project.activeSequence.sequenceID : '') !== active) {
         var back = sequenceById(active); if (back) { try { app.project.activeSequence = back; } catch (e) {} }
       }

@@ -64,15 +64,17 @@
     syncGraphSplit();
     if (save) persist();
   }
-  resizer.addEventListener('pointerdown', e => {
-    if (e.button !== 0 || !e.isPrimary) return;
+  // Eventos de mouse, nao de ponteiro: no Mac o Chromium do CEP nao envia pointerdown/pointerup (o clique chega como
+  // pointermove com buttons errado). mousedown/mouseup chegam certos; o arrasto segue pela janela inteira.
+  resizer.addEventListener('mousedown', e => {
+    if (e.button !== 0) return;
     e.preventDefault();
     const limits = syncGraphSplit();
-    resizingGraph = { id: e.pointerId, key: limits.key, initial: state.graphSizes[limits.key] };
-    resizer.setPointerCapture(e.pointerId); resizer.focus(); panel.classList.add('is-resizing-graph');
+    resizingGraph = { key: limits.key, initial: state.graphSizes[limits.key] };
+    resizer.focus(); panel.classList.add('is-resizing-graph');
   });
-  resizer.addEventListener('pointermove', e => {
-    if (!resizingGraph || resizingGraph.id !== e.pointerId) return;
+  window.addEventListener('mousemove', e => {
+    if (!resizingGraph) return;
     const limits = splitLimits();
     if (limits.key !== resizingGraph.key) return finishGraphResize(true);
     const position = limits.wide ? e.clientX - limits.rect.left : e.clientY - limits.rect.top;
@@ -83,13 +85,11 @@
     const drag = resizingGraph; resizingGraph = null;
     if (cancel) state.graphSizes[drag.key] = drag.initial;
     panel.classList.remove('is-resizing-graph');
-    if (resizer.hasPointerCapture(drag.id)) resizer.releasePointerCapture(drag.id);
     syncGraphSplit();
     if (!cancel) persist();
   }
-  resizer.addEventListener('pointerup', e => { if (resizingGraph && e.pointerId === resizingGraph.id) finishGraphResize(false); });
-  resizer.addEventListener('pointercancel', () => finishGraphResize(true));
-  resizer.addEventListener('lostpointercapture', () => finishGraphResize(true));
+  window.addEventListener('mouseup', e => { if (resizingGraph && e.button === 0) finishGraphResize(false); });
+  window.addEventListener('blur', () => finishGraphResize(true));
   resizer.addEventListener('dblclick', () => {
     const limits = splitLimits(); setGraphSplit(limits.wide ? 0.623 : 0.69, true);
   });
@@ -234,14 +234,21 @@
     });
     return { best, X, Y };
   }
-  canvas.addEventListener('pointerdown', e => {
+  // Mouse, nao ponteiro (veja o divisor acima): mousedown no grafico, movimento e soltura pela janela inteira.
+  canvas.addEventListener('mousedown', e => {
+    if (e.button !== 0) return;
     const { best } = handleAt(e);
     if (best < 0) return;
-    state.drag = best; canvas.setPointerCapture(e.pointerId); canvas.classList.add('is-dragging');
+    e.preventDefault();
+    state.drag = best; canvas.classList.add('is-dragging');
   });
-  canvas.addEventListener('pointermove', e => {
-    const { best, X, Y } = handleAt(e);
-    if (state.drag < 0) { state.hover = best; canvas.classList.toggle('is-grab', best >= 0); return; }
+  window.addEventListener('mousemove', e => {
+    let { best, X, Y } = handleAt(e);
+    if (state.drag < 0) {
+      if (e.target !== canvas) best = -1;
+      if (best !== state.hover) { state.hover = best; canvas.classList.toggle('is-grab', best >= 0); }
+      return;
+    }
     const p = fromPx(X, Y), b = state.b.slice(), i = state.drag * 2;
     let x = Math.min(1, Math.max(0, p.x));
     if ($('snap').checked && !e.altKey) x = Math.round(x * 20) / 20;
@@ -251,9 +258,9 @@
     b[i] = x; b[i + 1] = y;
     setCurve(b);
   });
-  const end = e => { if (state.drag >= 0) { state.drag = -1; canvas.classList.remove('is-dragging'); try { canvas.releasePointerCapture(e.pointerId); } catch (_) {} } };
-  canvas.addEventListener('pointerup', end);
-  canvas.addEventListener('pointercancel', end);
+  const end = () => { if (state.drag >= 0) { state.drag = -1; canvas.classList.remove('is-dragging'); } };
+  window.addEventListener('mouseup', e => { if (e.button === 0) end(); });
+  window.addEventListener('blur', end);
   canvas.addEventListener('dblclick', () => setCurve(C.fromPercent(33.3, 33.3)));
 
   $('mirror').addEventListener('click', () => { const [x1, y1, x2, y2] = state.b; setCurve([1 - x2, 1 - y2, 1 - x1, 1 - y1]); });

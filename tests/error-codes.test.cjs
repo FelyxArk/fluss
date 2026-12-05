@@ -8,7 +8,7 @@ const path = require('path');
 const { CODES, FAMILIES, explain } = require('../src/error-codes.cjs');
 
 const ROOT = path.join(__dirname, '..');
-const SOURCES = ['cep/host.js', 'cep/keys.ps1', 'jsx/fluss.jsx', ...fs.readdirSync(path.join(ROOT, 'src')).filter(f => /\.c?js$/.test(f) && f !== 'error-codes.cjs').map(f => 'src/' + f)];
+const SOURCES = ['cep/host.js', 'cep/keys.ps1', 'cep/keys-mac.js', 'jsx/fluss.jsx', ...fs.readdirSync(path.join(ROOT, 'src')).filter(f => /\.c?js$/.test(f) && f !== 'error-codes.cjs').map(f => 'src/' + f)];
 const used = new Map();
 for (const f of SOURCES)
   for (const m of fs.readFileSync(path.join(ROOT, f), 'utf8').matchAll(/FLUSS_[A-Z0-9_]+/g)) used.set(m[0], f);

@@ -60,7 +60,7 @@ function detailOf(measurement, extra) {
   if (extra && extra.fluss) parts.push('Fluss ' + extra.fluss);
   if (m.premiere) parts.push('Premiere ' + m.premiere);
   if (measurement) parts.push('modo ' + (m.mode === 'replace' ? 'substituir' : 'colar atributos'));
-  const keys = ['detected', 'detectWhy', 'detectUndo', 'detectCounter', 'detectHeader', 'detectMenu', 'detectParts', 'templateVersion', 'templateWhy', 'templateFallback', 'detectedCount', 'detectedProperties', 'chosenProperties', 'copyRetry', 'exportedMB', 'sourceMB'];
+  const keys = ['detected', 'detectWhy', 'detectUndo', 'detectCounter', 'detectHeader', 'detectRetry', 'platform', 'detectMenu', 'detectParts', 'templateVersion', 'templateWhy', 'templateFallback', 'detectedCount', 'detectedProperties', 'chosenProperties', 'copyRetry', 'exportedMB', 'sourceMB'];
   for (const k of keys) if (m[k] !== undefined && m[k] !== '') parts.push(k + '=' + plain(m[k]));
   if (m.detectSteps) parts.push('detectSteps=' + Object.entries(m.detectSteps).map(([k, v]) => k + ' ' + Math.round(v) + 'ms').join(', '));
   const stages = ((measurement && measurement.stages) || []).map(s => s.id + ' ' + Math.round(s.ms) + 'ms' + (s.completed ? '' : ' ✗'));

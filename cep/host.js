@@ -1,13 +1,20 @@
 /* Fluss no CEP: liga a janela (ui/curves.js) ao Premiere.
  * Aplicar: le o clipe, grava a curva num clipe-modelo (copia do projeto-modelo), importa a sequencia
- * auxiliar, confere o clipe-modelo e faz Copiar / Colar atributos no clipe de destino. Um Ctrl+Z desfaz. */
+ * auxiliar, confere o clipe-modelo e faz Copiar / Colar atributos no clipe de destino. Um Ctrl+Z (Cmd+Z no Mac) desfaz.
+ * Windows e macOS: o que muda é o ajudante de menus (cep/keys.ps1 ou cep/keys-mac.js) e alguns cuidados de foco no Mac. */
 (function () {
   'use strict';
   const cep = window.__adobe_cep__;
   if (!cep || typeof require !== 'function') return; // fora do Premiere: a janela fica so como previa
 
   const path = require('path'), fs = require('fs'), os = require('os'), childProcess = require('child_process');
-  const root = path.resolve(decodeURI(cep.getSystemPath('extension')).replace(/^file:\/*/, ''));
+  // macOS (contribuição da comunidade, veja cep/keys-mac.js): mesmo fluxo, outro ajudante e mais cuidado com o foco.
+  const MAC = process.platform === 'darwin';
+  // Desfazer com o atalho de cada sistema, nas mensagens.
+  const UNDO = MAC ? 'Cmd+Z' : 'Ctrl+Z';
+  // file:///C:/... -> C:/... no Windows; file:///Users/... -> /Users/... no Mac (a barra inicial fica).
+  const extension = decodeURI(cep.getSystemPath('extension'));
+  const root = path.resolve(MAC ? extension.replace(/^file:\/\//, '') : extension.replace(/^file:\/*/, ''));
   // A instalacao e um atalho (junction): o Node guarda os modulos pelo caminho real.
   const roots = [root];
   try { roots.push(fs.realpathSync(root)); } catch (_) {}
@@ -15,7 +22,9 @@
   const forget = () => Object.keys(require.cache || {}).forEach(k => { if (ours(k)) delete require.cache[k]; });
   forget();
 
-  const dataDir = path.join(process.env.APPDATA || path.join(os.homedir(), 'Library', 'Application Support'), 'Fluss');
+  // %APPDATA%\Fluss no Windows, ~/Library/Application Support/Fluss no Mac (o Frey Hub lê o registro de erros dos dois).
+  const dataDir = MAC ? path.join(process.env.HOME || os.homedir(), 'Library', 'Application Support', 'Fluss')
+    : path.join(process.env.APPDATA || path.join(os.homedir(), 'Library', 'Application Support'), 'Fluss');
   // Erros com código e o que foi feito, para o relatório do Frey Hub (src/error-log.cjs).
   const ERRORS_FILE = path.join(dataDir, 'erros.jsonl');
   let version = '';
@@ -71,6 +80,19 @@
     for (const f of fs.readdirSync(path.dirname(HELPER_FILE)))
       if (/^Fluss_Modelo_\d{4}-\d{6}(-\d+)?\.prproj$/.test(f)) { try { fs.unlinkSync(path.join(path.dirname(HELPER_FILE), f)); } catch (_) {} }
   } catch (_) {}
+  // Substituir com arquivo novo a cada aplicação (liga sozinho depois de uma importação vazia; veja applyReplace).
+  let replaceFresh = false, replaceFreshCount = 0;
+  const FRESH_REPLACE = /^Fluss_Substituir_\d{4}-\d{6}-\d+\.prproj$/;
+  function removeFreshReplaceFiles() {
+    try {
+      for (const f of fs.readdirSync(path.dirname(REPLACE_FILE)))
+        if (FRESH_REPLACE.test(f)) { try { fs.unlinkSync(path.join(path.dirname(REPLACE_FILE), f)); } catch (_) {} }
+    } catch (_) {}
+  }
+  removeFreshReplaceFiles();
+  // randomBytes existe em todo Node do CEP (randomUUID não, no Premiere 23).
+  const freshUuid = () => { const h = require('crypto').randomBytes(16).toString('hex');
+    return h.slice(0, 8) + '-' + h.slice(8, 12) + '-4' + h.slice(13, 16) + '-8' + h.slice(17, 20) + '-' + h.slice(20, 32); };
   const panelStarted = profiler.clock();
 
   function settings() {
@@ -102,14 +124,18 @@
     return r;
   }
 
-  // Ajudante do Premiere (cep/keys.ps1): manda comandos do menu nativo (Copiar, Colar, Colar atributos, Desfazer,
-  // Window > Timelines), sem depender dos atalhos de cada usuario. Fica aberto enquanto o painel existe, para nao
-  // pagar a abertura do PowerShell a cada Aplicar. settings.json { "timelineKey": "..." } so se precisar.
+  // Ajudante do Premiere: manda comandos do menu nativo (Copiar, Colar, Colar atributos, Desfazer, Window > Timelines),
+  // sem depender dos atalhos de cada usuario. Windows: cep/keys.ps1 pelo PowerShell. macOS: cep/keys-mac.js pelo
+  // osascript, clicando nos menus pela Acessibilidade (o Premiere precisa estar liberado em Privacidade e Segurança ›
+  // Acessibilidade). Os dois falam o mesmo protocolo: uma linha JSON por pedido. Fica aberto enquanto o painel existe,
+  // para nao pagar a abertura a cada Aplicar. settings.json { "timelineKey": "..." } so se precisar (Windows).
+  const AGENT = MAC ? { cmd: '/usr/bin/osascript', args: ['-l', 'JavaScript', path.join(root, 'cep', 'keys-mac.js')], options: {} }
+    : process.platform === 'win32' ? { cmd: 'powershell.exe', args: ['-NoProfile', '-STA', '-ExecutionPolicy', 'Bypass', '-File', path.join(root, 'cep', 'keys.ps1')], options: { windowsHide: true } }
+    : null;
   let agent = null;
   function startAgent() {
-    if (process.platform !== 'win32') return null;
-    const args = ['-NoProfile', '-STA', '-ExecutionPolicy', 'Bypass', '-File', path.join(root, 'cep', 'keys.ps1')];
-    const p = childProcess.spawn('powershell.exe', args, { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
+    if (!AGENT) return null;
+    const p = childProcess.spawn(AGENT.cmd, AGENT.args, Object.assign({ stdio: ['pipe', 'pipe', 'pipe'] }, AGENT.options));
     const a = { p, waiters: [], buf: '', stderr: '' };
     p.stdout.setEncoding('utf8');
     // O fim do stderr vai na causa se o ajudante fechar.
@@ -136,8 +162,8 @@
   }
   // extra: campos do pedido (ex.: expect, waitMs). soft: devolve a resposta com ok:false em vez de falhar.
   function keys(action, extra, soft) {
-    if (process.platform !== 'win32')
-      return Promise.reject(coded('FLUSS_NOT_WINDOWS', 'Por enquanto o Colar atributos automático só existe no Windows.', 'plataforma=' + process.platform + ' ação=' + action));
+    if (!AGENT)
+      return Promise.reject(coded('FLUSS_NOT_WINDOWS', 'O Fluss funciona no Windows e no macOS.', 'plataforma=' + process.platform + ' ação=' + action));
     const a = agent || startAgent();
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
@@ -151,7 +177,7 @@
         try { r = JSON.parse(line); } catch (_) {}
         if (r && (r.ok || (soft && r.reason))) return resolve(r);
         if (!r) return reject(coded('FLUSS_AGENT_BAD_REPLY', 'O ajudante do Premiere respondeu algo inesperado.', 'ação=' + action + ' resposta=' + String(line).slice(0, 160)));
-        // Código do ajudante (keys.ps1); a linha e o tipo só numa exceção do PowerShell sem código próprio.
+        // Código do ajudante (keys.ps1 ou keys-mac.js); a linha e o tipo só numa exceção do PowerShell sem código próprio.
         const code = codes.valid(r.code) ? r.code : codes.agentCode(action);
         const own = !/^FLUSS_AGENT_ERROR_IN_/.test(code);
         reject(coded(code, r.error || 'O comando do Premiere ' + action + ' falhou.', 'ação=' + (r.action || action) +
@@ -386,14 +412,34 @@
       }
       return now;
     }
-    const undoFailed = (cause) => Object.assign(new Error('A leitura da seleção do Effect Controls mudou o clipe e não consegui desfazer. Confira o clipe e use Ctrl+Z no Premiere; nada mais foi feito.'),
+    // Manda os comandos e lê o clipe até ver a colagem (pelo contador ou por `see`). No Mac, logo depois do clique no
+    // painel, o primeiro Copiar/Colar no Effect Controls quase sempre se perde e o segundo chega na hora: espera pouco
+    // pelo primeiro e repete; um Colar só atrasado ainda pode chegar, então lê de novo antes de comparar (o desfazer
+    // volta quantos passos forem). No Windows, uma tentativa, como sempre.
+    async function pasteAndRead(ids, base, see) {
+      // Windows: um envio só, mas espera até 800 ms pela colagem (relatório de 05/12: no Premiere 23.6 a seleção
+      // existia e a colagem não apareceu nos ~200 ms de antes).
+      const waits = MAC ? [600, 3000] : [800];
+      let now = base, got = { kind: 'none' }, tries = 0;
+      for (const w of waits) {
+        tries++;
+        await keys('menu', { ids });
+        now = await must('probeState', req()); got = see(now);
+        const end = Date.now() + w;
+        for (let i = 0; !moved(base, now) && got.kind === 'none' && (Date.now() < end || i < 5); i++) { await sleep(40); now = await must('probeState', req()); got = see(now); }
+        if (moved(base, now) || got.kind !== 'none') break;
+      }
+      if (tries > 1) { await sleep(300); now = await must('probeState', req()); got = see(now); }
+      return { now, got, tries };
+    }
+    const undoFailed = (cause) => Object.assign(new Error('A leitura da seleção do Effect Controls mudou o clipe e não consegui desfazer. Confira o clipe e use ' + UNDO + ' no Premiere; nada mais foi feito.'),
       { fatal: true, code: 'FLUSS_SELECTION_UNDO_FAILED', cause });
     let header = false;
     try {
-      await keys('menu', { ids: [effectControlsId, probe.MENU.copy, probe.MENU.paste] });
+      const first = await pasteAndRead([effectControlsId, probe.MENU.copy, probe.MENU.paste], s1, s => probe.diff(s1, s));
+      let s2 = first.now, found = first.got;
+      if (first.tries > 1) seen.retry = first.tries;
       lap('copiarColar');
-      let s2 = await must('probeState', req()), found = probe.diff(s1, s2);
-      for (let i = 0; i < 5 && !moved(s1, s2) && found.kind === 'none'; i++) { await sleep(40); s2 = await must('probeState', req()); found = probe.diff(s1, s2); }
       seen.counter = moved(s1, s2) ? 'mudou' : counted(s1, s2) ? 'parado' : 'ausente';
       result = Object.assign(result, seen, { undo: [s1.undo, s2.undo] });
       if (!moved(s1, s2) && found.kind === 'none') {
@@ -403,7 +449,7 @@
       } else {
         result = Object.assign(found, seen, { undo: [s1.undo, s2.undo] }, found.kind === 'none' ? { why: 'unchanged' } : {});
         lap('conferir');
-        const s3 = await undoTo(s1, s2, 3);
+        const s3 = await undoTo(s1, s2, MAC ? 5 : 3);
         lap('desfazer');
         if (!probe.restored(s1, s3)) throw undoFailed('histórico ' + s1.undo + '→' + s2.undo + '→' + s3.undo + (s3.undoUnsupported ? ' desfazer pelo menu' : ' desfazer pelo QE'));
         // Colou e nada mudou: um cabeçalho de efeito fixo (Motion, Opacity, Volume) colado sobre ele mesmo.
@@ -428,16 +474,15 @@
       try {
         if (!marks.length) return out;
         lap('marcar');
-        await keys('menu', { ids: [effectControlsId, probe.MENU.paste] });
-        let sP = await must('probeState', req()), gone = probe.unmarked(sM, sP, at);
-        for (let i = 0; i < 5 && !moved(sM, sP) && gone.kind === 'none'; i++) { await sleep(40); sP = await must('probeState', req()); gone = probe.unmarked(sM, sP, at); }
+        const again = await pasteAndRead([effectControlsId, probe.MENU.paste], sM, s => probe.unmarked(sM, s, at));
+        const sP = again.now, gone = again.got;
         now = sP;
         out = gone.kind === 'keyframes' ? Object.assign({}, first, gone, { why: undefined, header: 'efeito' })
           : gone.kind === 'other' ? Object.assign({}, first, { kind: 'other', header: 'outra mudança' })
           : Object.assign({}, first, { header: moved(sM, sP) ? 'efeito sem animação' : 'nada colado' });
         lap('colarDeNovo');
         // Desfaz a colagem (volta ao estado com marcadores).
-        if (moved(sM, sP) || gone.kind !== 'none') now = await undoTo(sM, sP, 3);
+        if (moved(sM, sP) || gone.kind !== 'none') now = await undoTo(sM, sP, MAC ? 5 : 3);
       } finally {
         // Tira os marcadores: pelo histórico, se o Premiere registrou (o contador andou ao pôr), senão pelo script.
         if (probe.restored(sM, now) && counted(s1, sM) && sM.undo > s1.undo) now = await undoTo(s1, now, sM.undo - s1.undo + 1);
@@ -481,14 +526,38 @@
       throw Object.assign(new Error('Este clipe tem efeitos com dados demais para a curva ser aplicada com segurança.'), { refused: true, code: 'FLUSS_REPLACE_TOO_BIG',
         cause: 'cópia=' + (built.xml.length / 1e6).toFixed(1) + 'MB limite=' + REPLACE_MAX_BYTES / 1e6 + 'MB exportado=' + (exported.length / 1e6).toFixed(1) + 'MB' });
     timing.end();
+    // Relatórios de 05/12 (Premiere 26.5.2 e 23.6): importar o arquivo de sempre voltou vazio nas duas tentativas;
+    // o Premiere devolve a cópia que guardou desse caminho (o aquecimento já importou e desfez a mesma sequência).
+    // Então: vazio → a mesma cópia num arquivo e com id novos, importada de novo; e daí em diante na sessão, sempre
+    // arquivo novo (os antigos são apagados).
+    const fresh = () => {
+      const tag = stamp(new Date()) + '-' + (++replaceFreshCount);
+      return { file: path.join(path.dirname(REPLACE_FILE), 'Fluss_Substituir_' + tag + '.prproj'), id: freshUuid() };
+    };
+    let src = replaceFresh ? fresh() : { file: REPLACE_FILE, id: REPLACE_ID };
+    if (src.id !== REPLACE_ID) built.xml = built.xml.split(REPLACE_ID).join(src.id);
     timing.begin('model_write');
-    await saveHelper(REPLACE_FILE, built.xml);
+    removeFreshReplaceFiles();
+    await saveHelper(src.file, built.xml);
     timing.end();
 
     timing.begin('import_helper');
     const dropHelper = settings().dropHelper !== false;
-    const source = await must('importSource', { file: REPLACE_FILE, sequenceId: built.sequenceId, name, binName: BIN, removePrefix: PREFIX, cleanup: CLEANUP, dropHelper,
+    const importReq = s => ({ file: s.file, sequenceId: s.id, name, binName: BIN, removePrefix: PREFIX, cleanup: CLEANUP, dropHelper,
       items: rp.items.map(i => ({ kind: i.kind, trackIndex: i.trackIndex })) });
+    let source;
+    try {
+      source = await must('importSource', importReq(src));
+    } catch (err) {
+      if (!err || err.code !== 'FLUSS_IMPORT_EMPTY' || err.fatal) throw err;
+      const old = src;
+      src = fresh();
+      replaceFresh = true;
+      built.xml = built.xml.split(old.id).join(src.id);
+      await saveHelper(src.file, built.xml);
+      timing.setMetadata({ importFresh: 'arquivo novo depois de importação vazia' });
+      source = await must('importSource', importReq(src));
+    }
     timing.end();
     if (source.steps) timing.setMetadata({ importSteps: source.steps });
 
@@ -518,6 +587,9 @@
     timing.end({ workerMs: copied.ms });
 
     timing.begin('to_target');
+    // Mac: Window > Timelines > <sequência> só leva o foco para a Timeline quando troca de sequência de verdade. Aqui a
+    // ativa ainda é a cópia: trocar para a sua pelo menu deixa a Timeline em foco para o Colar.
+    if (MAC && before.sequence) await keys('focus', { sequence: before.sequence });
     const prep = await must('preparePaste', { sequenceId: before.sequenceId, items, startTicks: rp.startTicks, helperSequenceId: source.sequenceId, dropHelper });
     if (prep.sequenceId !== before.sequenceId) throw coded('FLUSS_TARGET_NOT_ACTIVE', 'A sua sequência não ficou ativa; nada foi trocado.', 'função=preparePaste ativa=' + (prep.sequenceId ? 'outra' : 'nenhuma'));
     timing.end();
@@ -526,6 +598,8 @@
     let state = null;
     try {
       timing.begin('paste');
+      // Mac: o Copiar e a troca de sequência não deixam o foco na Timeline; sem ele o Colar não chega lá.
+      if (MAC && before.sequence) { await keys('focus', { sequence: before.sequence }); await sleep(250); }
       const pasted = await keys('pasteclip');
       // O Premiere aplica o Colar logo depois do comando: espera os clipes novos aparecerem.
       const t0 = Date.now();
@@ -533,7 +607,7 @@
         state = await must('pasteState', { sequenceId: before.sequenceId, items });
         if (state.replaced === items.length || state.sequences !== prep.sequences) break;
         await sleep(40);
-      } while (Date.now() - t0 < 2500);
+      } while (Date.now() - t0 < (MAC ? 5000 : 2500));
       if (state.sequences !== prep.sequences) {
         // Foi para o painel Project (duplicou algo): desfaz.
         await keys('undo');
@@ -542,7 +616,7 @@
       }
       if (state.replaced === 0) throw coded('FLUSS_PASTE_MISSED_TIMELINE', 'O Colar não chegou à timeline; seu clipe não mudou. Clique na timeline e aplique de novo.',
         'trocados=0/' + items.length + ' espera=' + (Date.now() - t0) + 'ms');
-      if (state.replaced !== items.length) throw coded('FLUSS_PASTE_PARTIAL', 'Só parte do clipe foi trocada. Use Ctrl+Z no Premiere.',
+      if (state.replaced !== items.length) throw coded('FLUSS_PASTE_PARTIAL', 'Só parte do clipe foi trocada. Use ' + UNDO + ' no Premiere.',
         'trocados=' + state.replaced + '/' + items.length + ' partes=' + items.map(i => i.kind).join('+'));
       timing.end({ workerMs: pasted.ms });
     } finally {
@@ -563,12 +637,12 @@
         timing.begin('verify_result');
         const v = planner.verifyReplace(full, read);
         timing.end({ ok: v.ok });
-        if (!v.ok) return finish({ ok: false, message: 'O clipe foi trocado, mas algo além da curva mudou. Use Ctrl+Z no Premiere.\n' + v.problems.slice(0, 4).join('\n'),
+        if (!v.ok) return finish({ ok: false, message: 'O clipe foi trocado, mas algo além da curva mudou. Use ' + UNDO + ' no Premiere.\n' + v.problems.slice(0, 4).join('\n'),
           code: 'FLUSS_REPLACE_RESULT_MISMATCH', cause: v.problems.slice(0, 8).join(' | ') }, 'verify_result');
-        return finish({ ok: true, message: 'Curva aplicada em ' + names + (fromSelection ? ' (seleção do Effect Controls)' : '') + ' · ' + before.clip + ', clipe substituído; keyframes e valores conferidos. Ctrl+Z desfaz.', target: planner.describe(read, only) });
+        return finish({ ok: true, message: 'Curva aplicada em ' + names + (fromSelection ? ' (seleção do Effect Controls)' : '') + ' · ' + before.clip + ', clipe substituído; keyframes e valores conferidos. ' + UNDO + ' desfaz.', target: planner.describe(read, only) });
       } catch (err) {
         timing.end({ ok: false });
-        return finish({ ok: false, message: 'O clipe foi trocado, mas a conferência falhou: ' + String(err && err.message || err) + '\nConfira o clipe; Ctrl+Z desfaz.', ...errorLog.fromError(err) });
+        return finish({ ok: false, message: 'O clipe foi trocado, mas a conferência falhou: ' + String(err && err.message || err) + '\nConfira o clipe; ' + UNDO + ' desfaz.', ...errorLog.fromError(err) });
       } finally {
         busy = false;
       }
@@ -619,7 +693,7 @@
           timing.begin('detect');
           const found = await detectSelection(before);
           timing.end();
-          timing.setMetadata({ detected: found.kind, detectSteps: found.steps, detectWhy: found.why, detectUndo: found.undo, detectMenu: found.menu, detectParts: found.parts, detectCounter: found.counter, detectHeader: found.header });
+          timing.setMetadata({ detected: found.kind, detectSteps: found.steps, detectWhy: found.why, detectUndo: found.undo, detectMenu: found.menu, detectParts: found.parts, detectCounter: found.counter, detectHeader: found.header, detectRetry: found.retry, platform: MAC ? 'mac' : 'windows' });
           const animated = new Set(planner.animatedProperties(before).map(p => p.id));
           const ids = (found.ids || []).filter(id => animated.has(id));
           // Só as propriedades selecionadas recebem a curva: sem seleção reconhecida, nada muda.
@@ -630,7 +704,7 @@
               : found.kind === 'skip' ? 'Selecione o clipe na timeline da sua sequência.'
               : found.header === 'efeito sem animação' ? 'O efeito selecionado no Effect Controls não tem keyframes.'
               : (found.ids && found.ids.length ? 'Os keyframes selecionados não podem receber curva.'
-                : 'Selecione no Effect Controls os keyframes que vão receber a curva.');
+                : 'Selecione no Effect Controls os keyframes que vão receber a curva.' + (MAC ? ' Depois de cada aplicação (ou tentativa) a seleção some: selecione de novo.' : ''));
             const code = found.code ? found.code : found.kind === 'nomenu' ? 'FLUSS_NO_EFFECT_CONTROLS_MENU'
               : found.header === 'efeito sem animação' ? 'FLUSS_SELECTION_EFFECT_NOT_ANIMATED'
               : found.ids && found.ids.length ? 'FLUSS_SELECTION_NOT_ANIMATED' : found.kind === 'other' ? 'FLUSS_SELECTION_OTHER'
@@ -641,6 +715,12 @@
             throw coded(code, message, cause, { refused: true, stage: 'detect' });
           }
           chosen = ids; fromSelection = true;
+          // Mac: com keyframes selecionados no Effect Controls o Premiere não abre Edit › Paste Attributes. Limpa a
+          // seleção (Edit › Deselect All com o Effect Controls em foco); o clipe é selecionado de novo por script.
+          if (MAC) {
+            const ec = await keys('menufind', { names: probe.EFFECT_CONTROLS_NAMES }).catch(() => ({}));
+            if (ec && ec.id) await keys('menu', { ids: [ec.id, probe.MENU.deselect] }).catch(() => {});
+          }
           // Nomes das propriedades (ex.: "Basic 3D › Swivel"), sem nome de clipe: para entender uma aplicação depois.
           const labels = planner.animatedProperties(before).filter(p => ids.includes(p.id)).map(p => p.label);
           timing.setMetadata({ detectedCount: ids.length, detectedProperties: labels });
@@ -658,7 +738,9 @@
         // Efeito nativo animado (Transform...) ou só parte das propriedades: Colar atributos duplicaria o efeito
         // (ou colaria o efeito inteiro), então o clipe é substituído. Também sem o modelo (versão do projeto
         // desconhecida, ou modelo recusado nesta sessão).
-        if (!tp.use || planner.needsReplace(before, chosen)) {
+        // Mac: settings.json { "macReplace": true } manda tudo pelo Substituir (Colar simples), se o diálogo Colar
+        // atributos não abrir por automação naquele Mac.
+        if (!tp.use || planner.needsReplace(before, chosen) || (MAC && settings().macReplace === true)) {
           timing.setMetadata({ mode: 'replace' });
           const r = await applyReplace(before, bezier, name, timing, finish, t => { target = t; }, chosen, fromSelection);
           if (r.check) inBackground = true;
@@ -740,6 +822,8 @@
         timing.end({ workerMs: copied.ms });
 
         timing.begin('to_target');
+        // Mac: aqui a ativa ainda é a auxiliar; trocar para a sua pelo menu deixa a Timeline em foco para o Colar atributos.
+        if (MAC && before.sequence) await keys('focus', { sequence: before.sequence });
         // A auxiliar sai aqui, depois do Copiar conferido: o Premiere volta sozinho para a sua sequência.
         const now = await must('toTarget', Object.assign({ helperSequenceId: imported.sequenceId, dropHelper }, target));
         if (now.sequenceId !== target.sequenceId) throw coded('FLUSS_TARGET_NOT_ACTIVE', 'A sua sequência não ficou ativa; nada foi colado.', 'função=toTarget ativa=' + (now.sequenceId ? 'outra' : 'nenhuma'));
@@ -747,6 +831,8 @@
 
         timing.begin('paste');
         // Edit > Paste Attributes...: id procurado pelo texto do menu (varia entre versões); 11301 no Premiere 26.
+        // Mac: o clique no painel deixa o foco na janela do Fluss; Colar atributos só age com a Timeline em foco.
+        if (MAC && before.sequence) await keys('focus', { sequence: before.sequence });
         const pa = await keys('menufind', { names: PASTE_ATTRIBUTES_NAMES }).catch(() => ({}));
         const pasted = await keys('paste', { id: pa && pa.id ? pa.id : 11301 });
         timing.end({ workerMs: pasted.ms });
@@ -761,20 +847,20 @@
             const read = await must('readClip', target);
             timing.end();
             if (read && read.activeSequenceId && read.activeSequenceId !== target.sequenceId)
-              return finish({ ok: false, message: 'A colagem pode ter ido para outra sequência aberta. Confira antes de usar Ctrl+Z: ele desfaz a última ação do Premiere.',
+              return finish({ ok: false, message: 'A colagem pode ter ido para outra sequência aberta. Confira antes de usar ' + UNDO + ': ele desfaz a última ação do Premiere.',
                 code: 'FLUSS_RESULT_OTHER_SEQUENCE', cause: 'função=readClip ativa=outra' }, 'read_result');
             timing.begin('verify_result');
             const after = planner.verify(plan, read);
             timing.end({ ok: after.ok });
-            if (!after.ok) return finish({ ok: false, message: 'A colagem mudou mais do que a curva. Use Ctrl+Z no Premiere.\n' + after.problems.slice(0, 4).join('\n'),
+            if (!after.ok) return finish({ ok: false, message: 'A colagem mudou mais do que a curva. Use ' + UNDO + ' no Premiere.\n' + after.problems.slice(0, 4).join('\n'),
               code: 'FLUSS_RESULT_MISMATCH', cause: after.problems.slice(0, 8).join(' | ') }, 'verify_result');
             timing.begin('describe_target');
             const description = planner.describe(read);
             timing.end();
-            return finish({ ok: true, message: 'Atributos colados em ' + before.clip + '; keyframes e valores conferidos. Ctrl+Z desfaz.', target: description });
+            return finish({ ok: true, message: 'Atributos colados em ' + before.clip + '; keyframes e valores conferidos. ' + UNDO + ' desfaz.', target: description });
           } catch (err) {
             timing.end({ ok: false });
-            return finish({ ok: false, message: 'A curva foi colada, mas a conferência falhou: ' + String(err && err.message || err) + '\nConfira o clipe; Ctrl+Z desfaz.', ...errorLog.fromError(err) });
+            return finish({ ok: false, message: 'A curva foi colada, mas a conferência falhou: ' + String(err && err.message || err) + '\nConfira o clipe; ' + UNDO + ' desfaz.', ...errorLog.fromError(err) });
           } finally {
             busy = false;
           }

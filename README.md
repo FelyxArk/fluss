@@ -10,11 +10,11 @@
 - Curvas prontas (Suave, Acelera, Desacelera, Back Out…) e as suas curvas salvas.
 - Aplica a curva nos keyframes que você já criou, em **Motion** (Position, Scale, Rotation, Anchor Point, Crop), **Opacity**, **Volume** do áudio (estéreo) e efeitos nativos animados (Transform, Basic 3D e outros).
 - A curva vai **só nas propriedades selecionadas no Effect Controls**. As outras ficam exatamente como estavam.
-- **Um Ctrl+Z** desfaz a aplicação inteira.
+- **Um Ctrl+Z** (Cmd+Z no Mac) desfaz a aplicação inteira.
 
 ## Requisitos
 
-- Windows.
+- Windows ou macOS. O suporte ao Mac veio de um usuário de Mac da comunidade (veja [Licença e créditos](#licença-e-créditos)); ainda não foi testado pelo Felix num Mac.
 - Premiere Pro 2026 (versão 26) ou mais novo: é onde o Fluss foi testado.
 - Premiere Pro 2023, 2024 e 2025 (versões 23 a 25): funcionam do mesmo jeito que no 2026 (o Fluss grava o clipe-modelo na versão de projeto do seu Premiere), mas **ainda sem testes feitos nelas**. Se algo der errado, mande o relatório pelo Frey Hub ou abra uma [issue](../../issues) dizendo a versão do Premiere.
 
@@ -28,7 +28,9 @@
 3. Clique duas vezes em `Instalar.cmd`.
 4. Abra o Premiere: **Janela › Extensões › Fluss**.
 
-Para remover, feche o Premiere e clique duas vezes em `Remover.cmd`. O painel não é assinado: o instalador liga o `PlayerDebugMode` do CEP para o Premiere carregá-lo.
+Para remover, feche o Premiere e clique duas vezes em `Remover.cmd`.
+
+**No Mac:** extraia o mesmo zip, feche o Premiere e clique duas vezes em `Instalar-Mac.command` (se o macOS bloquear: botão direito › Abrir). No primeiro Aplicar, libere o Premiere em **Ajustes do Sistema › Privacidade e Segurança › Acessibilidade** e reabra o Premiere: o Fluss usa os menus do Premiere por essa permissão. Para remover, `Remover-Mac.command`. No Mac, a seleção de keyframes some depois de cada aplicação: selecione de novo antes do próximo Aplicar. O painel não é assinado: o instalador liga o `PlayerDebugMode` do CEP para o Premiere carregá-lo.
 
 ## Como usar
 
@@ -61,7 +63,7 @@ Todos os comandos vão pelo menu do Premiere (não dependem dos seus atalhos de 
 
 ## Relatório de erros
 
-Quando o Aplicar falha, o Fluss guarda o erro em `%APPDATA%\Fluss\erros.jsonl`: um código próprio para cada problema (por exemplo `FLUSS_SELECTION_NOT_PASTED` ou `FLUSS_PASTE_DIALOG_NOT_OPENED`; a lista com o que cada um significa está em [`src/error-codes.cjs`](src/error-codes.cjs)), a mensagem que apareceu, a etapa que falhou, a causa técnica e o que foi feito (versões, modo, o que a leitura da seleção viu e o tempo de cada etapa). O arquivo não leva nome de clipe, de projeto nem caminho, e nada sai do computador sozinho.
+Quando o Aplicar falha, o Fluss guarda o erro em `%APPDATA%\Fluss\erros.jsonl` (no Mac, `~/Library/Application Support/Fluss/erros.jsonl`): um código próprio para cada problema (por exemplo `FLUSS_SELECTION_NOT_PASTED` ou `FLUSS_PASTE_DIALOG_NOT_OPENED`; a lista com o que cada um significa está em [`src/error-codes.cjs`](src/error-codes.cjs)), a mensagem que apareceu, a etapa que falhou, a causa técnica e o que foi feito (versões, modo, o que a leitura da seleção viu e o tempo de cada etapa). O arquivo não leva nome de clipe, de projeto nem caminho, e nada sai do computador sozinho.
 
 Para mandar para o Felix: **Frey Hub › Erros › Enviar relatório** (Hub 0.1.22 ou mais novo). Escreva o que você estava fazendo, se ajudar.
 
@@ -79,7 +81,7 @@ Estrutura:
 | --- | --- |
 | `CSXS/` | Manifesto da extensão (`com.felix.fluss`) |
 | `ui/` | A janela: editor de curva, gráfico, prévia e biblioteca (abre também no navegador) |
-| `cep/` | O fluxo do Aplicar (`host.js`) e os comandos de menu do Premiere (`keys.ps1`) |
+| `cep/` | O fluxo do Aplicar (`host.js`) e os comandos de menu do Premiere (`keys.ps1` no Windows, `keys-mac.js` no Mac) |
 | `jsx/` | ExtendScript: ler o clipe, importar, apagar e selecionar |
 | `src/` | Matemática da curva, gravação no `.prproj`, planejamento e conferências |
 | `template/` | O projeto-modelo, o arquivo de silêncio do áudio e os modelos de efeito (`efeitos/`) |
@@ -90,6 +92,8 @@ Estrutura:
 
 O Fluss foi criado por **Felix ([FelyxArk](https://github.com/FelyxArk))** e é distribuído sob a [licença Apache 2.0](LICENSE).
 
+O suporte ao macOS (o ajudante `cep/keys-mac.js`, os cuidados de foco no Mac e o instalador `Instalar-Mac.command`) foi feito por um usuário de Mac da comunidade e integrado na 0.5.4. Obrigado!
+
 Você pode usar, estudar, modificar e publicar outras versões do Fluss, inclusive com outro nome, **desde que dê os devidos créditos**:
 - mantenha o arquivo [NOTICE](NOTICE) e a licença na sua versão;
 - diga, na descrição ou na tela "sobre" da sua versão, que ela é baseada no Fluss, de Felix (FelyxArk), com o link deste repositório;
@@ -99,6 +103,6 @@ Você pode usar, estudar, modificar e publicar outras versões do Fluss, inclusi
 
 ## English summary
 
-**Fluss** is a CEP panel for Adobe Premiere Pro (Windows; tested on version 2026 and newer; 2023–2025 run the same way but are not tested yet) that applies true Bézier easing curves to existing keyframes. You draw the curve in a graph editor, select the keyframes or properties in Effect Controls, and click Apply. Fluss writes the curve into a small helper project, imports it, verifies it, and pastes the attributes onto your clip, so the native Premiere handles end up exactly as drawn. One Ctrl+Z undoes it. Install it from Frey Hub or from the [Releases](../../releases/latest) zip (`Instalar.cmd`). When Apply fails, Fluss keeps the error (a code, the step that failed and what was done, without clip names or paths) in `%APPDATA%\Fluss\erros.jsonl`; send it from Frey Hub › Erros › Enviar relatório.
+**Fluss** is a CEP panel for Adobe Premiere Pro (Windows and macOS; tested on version 2026 and newer; 2023–2025 run the same way but are not tested yet) that applies true Bézier easing curves to existing keyframes. You draw the curve in a graph editor, select the keyframes or properties in Effect Controls, and click Apply. Fluss writes the curve into a small helper project, imports it, verifies it, and pastes the attributes onto your clip, so the native Premiere handles end up exactly as drawn. One Ctrl+Z (Cmd+Z on Mac) undoes it. Install it from Frey Hub or from the [Releases](../../releases/latest) zip (`Instalar.cmd` on Windows, `Instalar-Mac.command` on Mac; macOS support was contributed by a Mac user from the community). When Apply fails, Fluss keeps the error (a code, the step that failed and what was done, without clip names or paths) in `%APPDATA%\Fluss\erros.jsonl`; send it from Frey Hub › Erros › Enviar relatório.
 
 Created by Felix ([FelyxArk](https://github.com/FelyxArk)). Licensed under [Apache 2.0](LICENSE): you may use, modify and publish your own versions, as long as you give credit, keep the [NOTICE](NOTICE) file, and state that your version is based on Fluss by Felix (FelyxArk).
