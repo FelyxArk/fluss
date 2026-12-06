@@ -15,8 +15,7 @@
 ## Requisitos
 
 - Windows ou macOS. O suporte ao Mac veio de um usuário de Mac da comunidade (veja [Licença e créditos](#licença-e-créditos)); ainda não foi testado pelo Felix num Mac.
-- Premiere Pro 2026 (versão 26) ou mais novo: é onde o Fluss foi testado.
-- Premiere Pro 2023, 2024 e 2025 (versões 23 a 25): funcionam do mesmo jeito que no 2026 (o Fluss grava o clipe-modelo na versão de projeto do seu Premiere), mas **ainda sem testes feitos nelas**. Se algo der errado, mande o relatório pelo Frey Hub ou abra uma [issue](../../issues) dizendo a versão do Premiere.
+- Premiere Pro 2025 ou mais novo.
 
 ## Instalar
 
