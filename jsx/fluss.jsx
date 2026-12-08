@@ -314,7 +314,12 @@ var Fluss = (function () {
       $.global.__flussWarmFiles = $.global.__flussWarmFiles || {};
       $.global.__flussWarmFiles[r.file] = true;
       var seq = added[0];
-      if (String(seq.name) !== r.name) fail('FLUSS_IMPORT_WRONG_NAME', 'A sequência importada não tem o nome esperado.');
+      if (String(seq.name) !== r.name) {
+        // Copia antiga em cache: sai do projeto antes de falhar, para o painel tentar de novo com um id novo.
+        var got = String(seq.name);
+        try { app.project.deleteSequence(seq); } catch (e) {}
+        fail('FLUSS_IMPORT_WRONG_NAME', 'A sequência importada não tem o nome esperado (veio "' + got + '").');
+      }
       // Tudo o que a importacao trouxe para a raiz vai para a pasta do Fluss. Com r.dropHelper, a sequencia
       // fica na raiz: ela e apagada logo depois do Copiar, e cada moveBin custa centenas de ms.
       var target = bin(r.binName), moved = [], seqItem = '';

@@ -611,13 +611,14 @@
     try {
       source = await must('importSource', importReq(src));
     } catch (err) {
-      if (!err || err.code !== 'FLUSS_IMPORT_EMPTY' || err.fatal) throw err;
+      // Nome errado (Felix 08/12, Premiere 26.5.3): o Premiere devolveu a cópia antiga em cache deste caminho e id.
+      if (!err || (err.code !== 'FLUSS_IMPORT_EMPTY' && err.code !== 'FLUSS_IMPORT_WRONG_NAME') || err.fatal) throw err;
       const old = src;
       src = fresh();
       replaceFresh = src.file;
       built.xml = built.xml.split(old.id).join(src.id);
       await saveHelper(src.file, built.xml);
-      timing.setMetadata({ importFresh: 'arquivo novo depois de importação vazia' });
+      timing.setMetadata({ importFresh: 'arquivo novo depois de ' + (err.code === 'FLUSS_IMPORT_WRONG_NAME' ? 'nome errado' : 'importação vazia') });
       source = await must('importSource', importReq(src));
     }
     timing.end();
@@ -832,8 +833,19 @@
         let imported, helperItems;
         try {
           timing.begin('import_helper');
-          imported = await must('importHelper', { file, sequenceId: prepared.sequenceId, name, binName: BIN, removePrefix: PREFIX, cleanup: CLEANUP, dropHelper,
+          const helperReq = id => ({ file, sequenceId: id, name, binName: BIN, removePrefix: PREFIX, cleanup: CLEANUP, dropHelper,
             video: parts.video ? dur(parts.video) : null, audio: parts.audio ? dur(parts.audio) : null });
+          try {
+            imported = await must('importHelper', helperReq(prepared.sequenceId));
+          } catch (err) {
+            // Felix 08/12 (Premiere 26.5.3): o mesmo caminho e id voltaram com o nome da aplicação anterior (a cópia em
+            // cache do Premiere). Uma vez: o mesmo arquivo com um id novo, que o Premiere lê de novo.
+            if (!err || err.code !== 'FLUSS_IMPORT_WRONG_NAME' || err.fatal) throw err;
+            const id = freshUuid();
+            await saveHelper(file, prepared.xml.split(prepared.sequenceId).join(id));
+            timing.setMetadata({ importFresh: 'id novo depois de nome errado' });
+            imported = await must('importHelper', helperReq(id));
+          }
           const helperParts = planner.partsOf(imported);
           helperItems = ['video', 'audio'].filter(k => parts[k]).map(k => ({ kind: k, nodeId: helperParts[k] && helperParts[k].nodeId }));
           timing.end();
