@@ -44,7 +44,7 @@ $mac = (Get-Content -Raw -LiteralPath (Join-Path $PSScriptRoot 'instalar-mac.com
 $remover = '#!/bin/bash' + "`n" + 'exec "$(cd "$(dirname "$0")" && pwd)/Instalar-Mac.command" --remover' + "`n"
 [IO.File]::WriteAllText((Join-Path $stage 'Remover-Mac.command'), $remover, $lf)
 Set-Content -LiteralPath (Join-Path $stage 'LEIA-ME.txt') -Encoding UTF8 -Value @(
-  "Fluss $version - painel de curvas para o Premiere Pro (Windows e Mac). Testado no 2026 ou mais novo; 2023 a 2025 funcionam do mesmo jeito, ainda sem testes.",
+  "Fluss $version - painel de curvas para o Premiere Pro (Windows e Mac). Premiere Pro 2025 ou mais novo.",
   '',
   'WINDOWS',
   '1. Feche o Premiere.',
