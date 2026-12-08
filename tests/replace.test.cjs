@@ -473,3 +473,11 @@ test('painel: sem nada selecionado no Effect Controls, não aplica e avisa (nada
   assert.deepStrictEqual(s.state(), { targeting: null, cti: s.state().cti });
   s.cleanup();
 });
+
+test('build: Navy 07/12 (Premiere 27) — índice do clipe errado, acha pelos tempos; tempos inexistentes continuam recusados', () => {
+  const xml = helper.load(FIXTURE);
+  const r = ow.build(xml, { sequenceId: SEQ, video: { ...CLIP4, clipIndex: 2 } }, CURVE, { newId: NEW_ID, name: 'Fluss Modelo 1201-160000' });
+  assert.ok(r);
+  assert.throws(() => ow.build(helper.load(FIXTURE), { sequenceId: SEQ, video: { ...CLIP4, clipIndex: 2, endTicks: '1' } }, CURVE, { newId: NEW_ID, name: 'x' }),
+    e => e.code === 'FLUSS_EXPORT_CLIP_NOT_FOUND');
+});

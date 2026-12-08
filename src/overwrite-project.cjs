@@ -26,7 +26,7 @@ function tracks(map, sequenceId, kind) {
     .sort((a, b) => a[1] - b[1])
     .map(m => {
       const track = map.get(m[2]);
-      const items = track ? [...track.text.matchAll(/<TrackItem Index="(\d+)" ObjectRef="([^"]+)"\/>/g)].sort((a, b) => a[1] - b[1]).map(t => t[2]) : [];
+      const items = track ? [...track.text.matchAll(/<TrackItem Index="(\d+)" ObjectU?Ref="([^"]+)"\/>/g)].sort((a, b) => a[1] - b[1]).map(t => t[2]) : [];
       return { id: m[2], track, items };
     });
 }
@@ -34,12 +34,20 @@ function tracks(map, sequenceId, kind) {
 // Clipe da exportação na mesma trilha/posição do clipe lido pelo ExtendScript, conferido pelos tempos.
 function findItem(map, sequenceId, part) {
   const list = tracks(map, sequenceId, part.kind);
-  const t = list[part.trackIndex];
-  const id = t && t.items[part.clipIndex];
-  const item = id && map.get(id);
   // O Premiere não grava valores padrão: um clipe no início da sequência não tem <Start>.
-  const start = item ? (field(item.text, 'Start') || '0') : null;
-  if (!item || item.tag !== KIND_ITEM[part.kind] || start !== String(part.startTicks) || field(item.text, 'End') !== String(part.endTicks))
+  const same = it => it && it.tag === KIND_ITEM[part.kind] && (field(it.text, 'Start') || '0') === String(part.startTicks) && field(it.text, 'End') === String(part.endTicks);
+  let t = list[part.trackIndex];
+  let id = t && t.items[part.clipIndex];
+  let item = id && map.get(id);
+  if (!same(item)) {
+    // Navy 07/12 (Premiere 27.0): o índice não bateu. Procura pelos tempos, primeiro na mesma trilha, depois em todas;
+    // só aceita se houver exatamente um clipe com esses tempos.
+    const hits = (track) => track.items.filter(i => same(map.get(i))).map(i => ({ t: track, id: i }));
+    let found = t ? hits(t) : [];
+    if (found.length !== 1) found = list.flatMap(hits);
+    if (found.length === 1) { t = found[0].t; id = found[0].id; item = map.get(id); }
+  }
+  if (!same(item))
     fail('FLUSS_EXPORT_CLIP_NOT_FOUND', 'Não achei o clipe de ' + (part.kind === 'audio' ? 'áudio' : 'vídeo') + ' na cópia exportada da sequência.');
   return { id, item, trackId: t.id };
 }
