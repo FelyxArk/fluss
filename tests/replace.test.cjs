@@ -276,7 +276,9 @@ function simulateReplace({ copyFails = [], pasteGoesToProject = false, pasteIgno
       if (r.undo && probePasted && !undoFails) { probePasted = false; undo -= 2; }
       const ctiBefore = cti;
       if (r.setCti) cti = r.setCti; return { parts: r.skipParts ? [] : probeParts(), undo, cti, ctiBefore, activeSequenceId: SEQ }; },
-    warmup: () => ({ waiting: true })
+    warmup: () => ({ waiting: true }),
+    // Agendador do pré-aquecimento: projeto aberto, agulha parada.
+    poll: () => ({ path: 'C:/Projetos/edicao.prproj', sequence: SEQ, position: '0' })
   };
   const window = { CustomEvent: class {}, dispatchEvent() {}, __adobe_cep__: {
     getSystemPath: () => fakeRoot,
@@ -292,6 +294,8 @@ function simulateReplace({ copyFails = [], pasteGoesToProject = false, pasteIgno
     const child = new EventEmitter(); child.stdout = new EventEmitter(); child.stderr = new EventEmitter(); child.stdout.setEncoding = () => {};
     child.stdin = { write(line) {
       const q = JSON.parse(line);
+      // Tempo sem uso (agendador do pré-aquecimento): fora do registro.
+      if (q.action === 'idle') { setImmediate(() => child.stdout.emit('data', '{"ok":true,"idleMs":0}\n')); return; }
       log.push('keys ' + q.action);
       let reply = '{"ok":true}';
       if (q.action === 'copy') {
@@ -320,7 +324,7 @@ function simulateReplace({ copyFails = [], pasteGoesToProject = false, pasteIgno
   return { host: window.FlussHost, log, imports, cleanup, state: () => ({ targeting, cti }), helperDir: path.join(appData, 'Fluss', 'helpers') };
 }
 
-test('relatórios 05/12: importação vazia do Substituir tenta de novo com arquivo e id novos, e a sessão segue assim', async () => {
+test('relatórios 05/12: importação vazia do Substituir tenta de novo com arquivo e id novos, e a sessão segue nesse arquivo', async () => {
   const s = simulateReplace({ importEmpty: 1, ctiCheck: false });
   const r = await (await s.host.apply({ bezier: CURVE })).check;
   assert.ok(r.ok, r.message);
@@ -329,14 +333,15 @@ test('relatórios 05/12: importação vazia do Substituir tenta de novo com arqu
   assert.match(s.imports[1].file, /^Fluss_Substituir_\d{4}-\d{6}-\d+\.prproj$/);
   assert.notStrictEqual(s.imports[1].id, s.imports[0].id);
   assert.match(s.imports[1].id, /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-8[0-9a-f]{3}-[0-9a-f]{12}$/);
-  // Próxima aplicação: direto num arquivo novo (uma importação só), e o arquivo da anterior foi apagado.
+  // Próxima aplicação: direto nesse arquivo (uma importação só), com um id novo. Reimportar o mesmo caminho leva
+  // ~150 ms; um arquivo novo a cada aplicação pagava ~3,4 s em todas (até a 0.5.4).
   // (o simulador não serve para duas colagens seguidas: daqui só interessa o que foi importado)
   const r2 = await s.host.apply({ bezier: CURVE });
   if (r2.check) await r2.check;
   assert.strictEqual(s.imports.length, 3);
-  assert.match(s.imports[2].file, /^Fluss_Substituir_\d{4}-\d{6}-\d+\.prproj$/);
-  assert.notStrictEqual(s.imports[2].file, s.imports[1].file);
-  assert.ok(!fs.existsSync(path.join(s.helperDir, s.imports[1].file)), 'arquivo da aplicação anterior apagado');
+  assert.strictEqual(s.imports[2].file, s.imports[1].file);
+  assert.notStrictEqual(s.imports[2].id, s.imports[1].id);
+  assert.ok(fs.existsSync(path.join(s.helperDir, s.imports[2].file)));
   s.cleanup();
 });
 

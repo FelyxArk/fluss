@@ -8,6 +8,9 @@
 
 - Editor de curva com as alças de saída e de chegada (arraste ou digite a influência em %), gráfico de velocidade e prévia em loop.
 - Curvas prontas (Suave, Acelera, Desacelera, Back Out…) e as suas curvas salvas.
+- Exporte as curvas salvas para um arquivo `.json` e importe em outro PC (ou as de outra pessoa): botões na aba **Salvas**.
+- A prévia com a bolinha pode ser desligada em **Ajustes da curva › Animar**.
+- A primeira aplicação da sessão já sai rápida: o Fluss se prepara numa pausa sua (alguns segundos sem mexer no computador e nada tocando no Premiere), e não mais quando o mouse entra no painel.
 - Aplica a curva nos keyframes que você já criou, em **Motion** (Position, Scale, Rotation, Anchor Point, Crop), **Opacity**, **Volume** do áudio (estéreo) e efeitos nativos animados (Transform, Basic 3D e outros).
 - A curva vai **só nas propriedades selecionadas no Effect Controls**. As outras ficam exatamente como estavam.
 - **Um Ctrl+Z** (Cmd+Z no Mac) desfaz a aplicação inteira.

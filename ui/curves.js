@@ -30,9 +30,10 @@
   }
   function load() { try { const data = JSON.parse(localStorage.getItem(STORE)); return data && typeof data === 'object' ? data : {}; } catch (_) { return {}; } }
   function persist() {
-    try { localStorage.setItem(STORE, JSON.stringify({ last: state.b, favorites: state.favorites, graphSizes: state.graphSizes, snap: $('snap').checked, seconds: +$('seconds').value })); return true; } catch (_) { return false; }
+    try { localStorage.setItem(STORE, JSON.stringify({ last: state.b, favorites: state.favorites, graphSizes: state.graphSizes, snap: $('snap').checked, animate: $('animate').checked, seconds: +$('seconds').value })); return true; } catch (_) { return false; }
   }
   if (typeof saved.snap === 'boolean') $('snap').checked = saved.snap;
+  if (typeof saved.animate === 'boolean') $('animate').checked = saved.animate;
   if (Number.isFinite(saved.seconds) && saved.seconds >= 0.1 && saved.seconds <= 10) $('seconds').value = saved.seconds;
 
 
@@ -284,6 +285,7 @@
     });
     $('chips').hidden = saved;
     $('savedCurves').hidden = !saved;
+    $('savedTools').hidden = !saved;
     if (focus) tabs[saved ? 1 : 0].focus();
   }
   [$('tabPresets'), $('tabSaved')].forEach((tab, index) => {
@@ -358,11 +360,71 @@
     state.favorites.forEach(f => add(f.name, f.b, f));
     $('libraryEmpty').hidden = state.favorites.length > 0;
     $('savedCount').textContent = state.favorites.length;
+    $('exportCurves').disabled = state.favorites.length === 0;
     updateActiveCurve();
   }
 
+  // ---------- exportar / importar ----------
+  // Um arquivo .json com as curvas salvas, para levar a outro PC ou passar para alguém (src/curve-library.js).
+  const L = window.FlussLibrary;
+  $('exportCurves').addEventListener('click', () => {
+    if (!state.favorites.length) return;
+    const text = L.exportCurves(state.favorites), name = 'curvas-fluss.json';
+    const fsApi = window.cep && window.cep.fs;
+    if (fsApi && typeof fsApi.showSaveDialogEx === 'function') {
+      // No Premiere: o diálogo do sistema escolhe onde salvar.
+      const picked = fsApi.showSaveDialogEx('Exportar curvas salvas', '', ['json'], name);
+      if (!picked || picked.err || !picked.data) return;
+      const file = /\.json$/i.test(picked.data) ? picked.data : picked.data + '.json';
+      const done = fsApi.writeFile(file, text);
+      if (done && done.err) toast('Não foi possível gravar o arquivo de curvas.');
+      return;
+    }
+    // No navegador: baixa o arquivo.
+    const link = document.createElement('a');
+    link.href = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
+    link.download = name; document.body.appendChild(link); link.click(); link.remove();
+    setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+  });
+  $('importCurves').addEventListener('click', () => { $('importFile').value = ''; $('importFile').click(); });
+  $('importFile').addEventListener('change', () => {
+    const file = $('importFile').files && $('importFile').files[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onerror = () => toast('Não foi possível ler o arquivo de curvas.');
+    reader.onload = () => {
+      const r = L.importCurves(String(reader.result || ''), state.favorites);
+      if (r.error) return toast(r.error);
+      if (!r.added) return;
+      const previous = state.favorites;
+      state.favorites = r.favorites;
+      if (!persist()) { state.favorites = previous; return toast('Não foi possível guardar as curvas importadas.'); }
+      chips(); selectLibraryTab(true);
+    };
+    reader.readAsText(file);
+  });
+
   // ---------- previa ----------
+  // "Animar" desligado: sem a bolinha e sem o laço de quadros; o gráfico redesenha só quando algo muda.
+  const animating = () => $('animate').checked;
+  let looping = false, drawQueued = false;
+  function startLoop() { if (!looping) { looping = true; requestAnimationFrame(frame); } }
+  function redraw() {
+    if (animating() || drawQueued) return;
+    drawQueued = true;
+    requestAnimationFrame(() => { drawQueued = false; if (!animating()) draw(null); });
+  }
+  function applyAnimate() {
+    $('graphArea').classList.toggle('is-still', !animating());
+    document.querySelector('.fc-preview').hidden = !animating();
+    if (animating()) { state.start = performance.now(); startLoop(); } else redraw();
+  }
+  ['mousemove', 'mousedown', 'mouseup', 'input', 'change', 'click', 'keydown', 'resize'].forEach(type => window.addEventListener(type, redraw, true));
+  if (typeof ResizeObserver === 'function') new ResizeObserver(redraw).observe(canvas);
+  new MutationObserver(redraw).observe(document.documentElement, { attributes: true });
+  $('animate').addEventListener('change', () => { applyAnimate(); persist(); });
   function frame(now) {
+    if (!animating()) { looping = false; draw(null); return; }
     const seconds = Math.max(0.1, Number($('seconds').value) || 1), hold = 0.35;
     const cycle = seconds + hold, t = (now - state.start) / 1000;
     let x = $('loop').checked ? Math.min(1, (t % cycle) / seconds) : Math.min(1, t / seconds);
@@ -389,9 +451,9 @@
   // A resposta do host traz, depois da mensagem, os tempos de cada etapa: o painel mostra só a mensagem.
   const short = message => String(message || '').split(/\nTempo do fluxo:|\nRegistro da medição:/)[0].trim();
   const host = () => window.FlussHost;
-  // Pré-aquecimento (deixa a primeira aplicação rápida): só quando o mouse entra no painel, nunca ao abrir o Premiere.
-  // O host só aquece com o projeto aberto há algum tempo e só com arquivos pequenos do modelo.
-  document.addEventListener('mouseenter', () => { if (host() && host().warmup) host().warmup().catch(() => {}); });
+  // Pré-aquecimento (deixa a primeira aplicação rápida): o host aquece sozinho numa pausa de quem usa. O mouse no
+  // painel só conta se o tempo sem uso não puder ser medido (veja hover() em cep/host.js).
+  document.addEventListener('mouseenter', () => { if (host() && host().hover) host().hover().catch(() => {}); });
   const apply = $('apply'), applyLabel = apply.textContent;
   apply.addEventListener('click', async () => {
     const p = C.toPercent(state.b);
@@ -412,5 +474,5 @@
 
   setCurve(state.b);
   chips();
-  requestAnimationFrame(frame);
+  applyAnimate();
 }());

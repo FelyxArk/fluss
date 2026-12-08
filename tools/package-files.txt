@@ -14,11 +14,13 @@ src\error-codes.cjs
 src\error-log.cjs
 src\audio-effects.cjs
 src\curve.js
+src\curve-library.js
 src\helper-project.cjs
 src\overwrite-project.cjs
 src\preset-builder.cjs
 src\selection-probe.cjs
 src\target-plan.cjs
+src\warm-schedule.cjs
 template\FlussModelo.prproj
 template\silencio-estereo.wav
 template\efeitos\motion.json

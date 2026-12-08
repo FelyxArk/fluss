@@ -670,6 +670,15 @@ var Fluss = (function () {
     });
   }
 
+  // Pre-aquecimento: o painel acompanha o projeto aberto e a agulha (andando entre duas consultas = reproduzindo,
+  // e ai nao aquece). So leitura, alguns milissegundos.
+  function poll() {
+    return run('poll', function () {
+      var p = app.project, s = p ? p.activeSequence : null;
+      return { path: p && p.path ? String(p.path) : '', sequence: s ? String(s.sequenceID) : '', position: s ? String(s.getPlayerPosition().ticks) : '' };
+    });
+  }
+
   // Pre-aquecimento: o Premiere guarda o projeto-fonte de cada caminho ja importado (reimportar leva ~50 ms;
   // a primeira importacao de um caminho, ~3,4 s). Importa o arquivo do clipe-modelo uma vez, dentro de um projeto
   // temporario aberto e fechado sem salvar: o projeto do usuario nao muda e o historico de desfazer fica limpo.
@@ -702,7 +711,7 @@ var Fluss = (function () {
     });
   }
 
-  return { read: read, removeHelpers: removeHelpers, importHelper: importHelper, select: select, warmup: warmup, warmFile: warmFile,
+  return { read: read, removeHelpers: removeHelpers, importHelper: importHelper, select: select, warmup: warmup, warmFile: warmFile, poll: poll,
     closeSequence: closeSequence, readClip: readClip, active: active, toTarget: toTarget,
     exportSequence: exportSequence, importSource: importSource, preparePaste: preparePaste, pasteState: pasteState, restorePaste: restorePaste,
     probeState: probeState, probeMark: probeMark };

@@ -57,6 +57,7 @@ button:focus-visible,input:focus-visible,summary:focus-visible { outline:1px sol
 
 .fc-body { display:grid; grid-template-rows:var(--fc-graph-size,minmax(170px,1fr)) 12px minmax(72px,1fr); gap:0; min-height:0; min-width:0; }
 .fc-stage { display:grid; grid-template-rows:minmax(0,1fr) 20px 32px; gap:6px; min-width:0; min-height:0; }
+.fc-stage.is-still { grid-template-rows:minmax(0,1fr) 32px; }
 .fc-graph-wrap { display:grid; grid-template-rows:minmax(0,1fr); min-height:0; min-width:0; padding:4px; background:var(--fk-canvas); border-radius:var(--fk-radius); }
 #graph { display:block; width:100%; height:100%; min-height:0; touch-action:none; cursor:default; }
 #graph.is-grab { cursor:grab; }
@@ -73,6 +74,8 @@ button:focus-visible,input:focus-visible,summary:focus-visible { outline:1px sol
 /* Biblioteca */
 .fc-library { display:grid; gap:8px; flex-shrink:0; }
 .fc-library-head { display:flex; align-items:center; gap:12px; min-height:24px; }
+.fc-library-tools { display:flex; gap:2px; margin-left:auto; }
+.fc-icon:disabled { opacity:.35; cursor:default; }
 .fc-library-tabs { display:flex; gap:16px; }
 .fc-library-tabs button { background:transparent; border:0; border-bottom:1px solid transparent; color:var(--fk-muted); padding:2px 0 5px; font-size:12px; }
 .fc-library-tabs button[aria-selected=true] { color:var(--fk-text); border-bottom-color:var(--fk-text); }

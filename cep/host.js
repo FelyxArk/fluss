@@ -30,7 +30,7 @@
   let version = '';
   try { version = (/ExtensionBundleVersion="([^"]+)"/.exec(fs.readFileSync(path.join(root, 'CSXS', 'manifest.xml'), 'utf8')) || [])[1] || ''; } catch (_) {}
 
-  let planner, helper, profiler, replacer, probe, errorLog, codes;
+  let planner, helper, profiler, replacer, probe, errorLog, codes, schedule;
   try {
     errorLog = require(path.join(root, 'src', 'error-log.cjs'));
     codes = require(path.join(root, 'src', 'error-codes.cjs'));
@@ -39,6 +39,7 @@
     helper = require(path.join(root, 'src', 'helper-project.cjs'));
     profiler = require(path.join(root, 'src', 'apply-timing.cjs'));
     replacer = require(path.join(root, 'src', 'overwrite-project.cjs'));
+    schedule = require(path.join(root, 'src', 'warm-schedule.cjs'));
   } catch (err) {
     window.FlussHostError = 'Falha ao iniciar o painel: ' + (err && err.message || err);
     // Sem o módulo de registro: a linha vai direto, no mesmo formato.
@@ -80,13 +81,14 @@
     for (const f of fs.readdirSync(path.dirname(HELPER_FILE)))
       if (/^Fluss_Modelo_\d{4}-\d{6}(-\d+)?\.prproj$/.test(f)) { try { fs.unlinkSync(path.join(path.dirname(HELPER_FILE), f)); } catch (_) {} }
   } catch (_) {}
-  // Substituir com arquivo novo a cada aplicação (liga sozinho depois de uma importação vazia; veja applyReplace).
-  let replaceFresh = false, replaceFreshCount = 0;
+  // Substituir num arquivo próprio da sessão (liga sozinho depois de uma importação vazia; veja applyReplace).
+  // replaceFresh: o caminho desse arquivo, ou null.
+  let replaceFresh = null, replaceFreshCount = 0;
   const FRESH_REPLACE = /^Fluss_Substituir_\d{4}-\d{6}-\d+\.prproj$/;
-  function removeFreshReplaceFiles() {
+  function removeFreshReplaceFiles(keep) {
     try {
       for (const f of fs.readdirSync(path.dirname(REPLACE_FILE)))
-        if (FRESH_REPLACE.test(f)) { try { fs.unlinkSync(path.join(path.dirname(REPLACE_FILE), f)); } catch (_) {} }
+        if (FRESH_REPLACE.test(f) && (!keep || path.join(path.dirname(REPLACE_FILE), f) !== keep)) { try { fs.unlinkSync(path.join(path.dirname(REPLACE_FILE), f)); } catch (_) {} }
     } catch (_) {}
   }
   removeFreshReplaceFiles();
@@ -221,20 +223,30 @@
   }
 
   // ---------- Pre-aquecimento ----------
-  // A primeira importação de cada arquivo auxiliar na sessão custa 3-5 s; as seguintes, ~100 ms (mesmo com conteúdo
-  // novo). Quando o mouse entra no painel, o painel vê qual caminho o clipe selecionado vai usar (Colar atributos ou
-  // Substituir) e o ExtendScript importa esse arquivo no próprio projeto e desfaz na mesma chamada (QE), conferindo
-  // que tudo voltou. Não troca de projeto nem de sequência. Desliga com { "warmup": false } no settings.json.
+  // A primeira importação de cada arquivo auxiliar na sessão trava o Premiere por ~3,4 s (5 s na primeira da sessão),
+  // qualquer que seja o tamanho do arquivo; as seguintes, ~150 ms (mesmo com conteúdo novo). O ExtendScript importa o
+  // arquivo no próprio projeto e desfaz na mesma chamada (QE), conferindo que tudo voltou. Não troca de projeto nem
+  // de sequência. Desliga com { "warmup": false } no settings.json.
+  // Quando (src/warm-schedule.cjs): numa pausa de quem usa, sem teclado e mouse no computador há 3 s (o ajudante de
+  // menus mede), com o Premiere parado (a agulha não anda) e respondendo rápido. Um arquivo por pausa: primeiro o do
+  // Colar atributos, na pausa seguinte o do Substituir. Não depende de clipe selecionado. Até a 0.5.4 rodava quando o
+  // mouse entrava no painel, e a trava caía justo quando a pessoa ia usar o painel; o hover só vale agora se o tempo
+  // sem uso não puder ser medido.
   // Segurança (incidente de 02/12/2026: um aquecimento que importava ~55 MB rodou enquanto um projeto grande abria e o
   // projeto não abriu; e o aquecimento antigo, num projeto temporário, trocava de projeto na frente de quem usava):
-  // - nunca roda ao carregar o painel, só quando o mouse entra nele;
-  // - só com o projeto aberto há pelo menos PROJECT_STABLE_MS (o painel acompanha o caminho do projeto aberto);
+  // - nunca roda ao carregar o painel: só com o projeto aberto há pelo menos PROJECT_STABLE_MS, depois de alguém
+  //   usar o Premiere com ele aberto e com o Premiere respondendo rápido há alguns segundos;
   // - só importa o modelo (pequeno): o arquivo é regravado a partir dele antes, e nada acima de WARM_MAX_BYTES entra;
   // - se algo não sair como esperado, não tenta de novo na sessão.
   const OLD_WARM_PROJECT = path.join(path.dirname(HELPER_FILE), 'Fluss_Aquecimento.prproj');
   let warm = { state: 'idle', files: {} }, warming = null, lastWarmCheck = 0;
-  const PROJECT_STABLE_MS = 15000, WARM_MAX_BYTES = 2 * 1024 * 1024;
+  const PROJECT_STABLE_MS = 15000, WARM_MAX_BYTES = 2 * 1024 * 1024, WARM_TICK_MS = 1500;
   let project = { path: null, since: 0 };
+  // O que o agendador acompanha (veja src/warm-schedule.cjs). idleSource: 'unknown' até a primeira medição,
+  // 'ok' ou 'none' (ajudante sem a medição: o hover volta a valer).
+  const pause = { slowAt: Date.now(), input: null, lastWarmEnd: 0, playing: false, last: null, movedAt: 0, idleSource: 'unknown', why: '' };
+  // Reproduzindo: a agulha andou há menos que isso (em loop, ela para um instante no fim antes de voltar ao início).
+  const PLAYING_HOLD_MS = 5000;
   // ---------- Versão do projeto (Premiere 23 a 25) ----------
   // O projeto-modelo foi gravado no Premiere 26, e uma versão mais antiga recusa importar projeto de versão mais nova
   // pelo número do cabeçalho. Abaixo do 26 o modelo é gravado com o número da versão de quem usa, e o Fluss funciona
@@ -281,13 +293,13 @@
     });
   }
 
+  function seeProject(p) {
+    if (typeof p === 'string' && p !== 'EvalScript error.' && p !== project.path) project = { path: p, since: Date.now() };
+  }
   function watchProject() {
     return new Promise(done => {
       try {
-        cep.evalScript('app.project && app.project.path ? String(app.project.path) : ""', p => {
-          if (typeof p === 'string' && p !== 'EvalScript error.' && p !== project.path) project = { path: p, since: Date.now() };
-          done();
-        });
+        cep.evalScript('app.project && app.project.path ? String(app.project.path) : ""', p => { seeProject(p); done(); });
       } catch (_) { done(); }
     });
   }
@@ -298,6 +310,7 @@
     const ms = Number.isFinite(settings().warmupStableMs) ? settings().warmupStableMs : PROJECT_STABLE_MS;
     return !!project.path && Date.now() - project.since >= ms;
   };
+  const warmTargets = () => ['paste', 'replace'].filter(w => !warm.files[w]);
   function warmup() {
     if (warming) return warming;
     warming = warmupOnce().finally(() => { warming = null; });
@@ -305,9 +318,9 @@
   }
   async function warmupOnce() {
     if (settings().warmup === false || busy || warm.state === 'failed') return warm;
-    if (warm.files.paste && warm.files.replace) return warm;
+    if (!warmTargets().length) return warm;
     if (!fs.existsSync(TEMPLATE)) return warm;
-    // O mouse entra e sai do painel o tempo todo: no máximo uma consulta a cada 3 s.
+    // Pedidos seguidos (hover, diagnóstico): no máximo uma consulta a cada 3 s.
     const retryMs = Number.isFinite(settings().warmupRetryMs) ? settings().warmupRetryMs : 3000;
     if (Date.now() - lastWarmCheck < retryMs) return warm;
     lastWarmCheck = Date.now();
@@ -316,15 +329,11 @@
     // Premiere 23 a 25: o modelo vai com o número de versão do projeto de quem usa (veja "Versão do projeto").
     const tp = templatePlan(await premiereVersion());
     if (!tp.use) return Object.assign({}, warm, { waiting: tp.why });
-    // Qual arquivo a próxima aplicação vai importar, pelo clipe selecionado agora.
-    const before = await call('read').catch(() => null);
-    if (!before || before.error) return Object.assign({}, warm, { waiting: 'nenhum clipe selecionado' });
-    let which = 'paste';
-    try { which = planner.needsReplace(before) ? 'replace' : 'paste'; } catch (_) {}
-    // Com o palpite já aquecido, aquece o outro: uma seleção parcial no Effect Controls também vai pelo Substituir.
-    if (warm.files[which]) which = which === 'replace' ? 'paste' : 'replace';
-    if (warm.files[which] || busy) return warm;
+    // Primeiro o Colar atributos (o caminho da maioria das aplicações), depois o Substituir.
+    const which = warmTargets()[0];
+    if (busy) return warm;
     warm = Object.assign({}, warm, { state: 'running', which });
+    let tried = false;
     try {
       const xml = templateXml(tp.stamp), info = helper.inspect(xml);
       const file = which === 'replace' ? REPLACE_FILE : HELPER_FILE;
@@ -335,7 +344,9 @@
       if (fs.statSync(file).size > WARM_MAX_BYTES)
         throw coded('FLUSS_WARMUP_FILE_TOO_BIG', 'Arquivo auxiliar grande demais para o aquecimento: ' + path.basename(file), 'bytes=' + fs.statSync(file).size + ' limite=' + WARM_MAX_BYTES);
       try { fs.unlinkSync(OLD_WARM_PROJECT); } catch (_) {}
+      tried = true;
       const r = await call('warmFile', { file, sequenceId });
+      if (r && r.waiting) tried = false;
       if (r && r.error) throw scriptError('warmFile', r);
       if (r && r.unsupported) { warm = Object.assign({}, warm, { state: 'failed', error: 'Premiere sem desfazer por script' }); return warm; }
       // Com o número de versão regravado, uma importação vazia pode ser esta versão recusando o modelo: não insiste.
@@ -349,9 +360,58 @@
       const premiere = versionCache ? 'Premiere ' + versionCache.text + ' · ' : '';
       const e = errorLog.fromError(err);
       errorLog.record(ERRORS_FILE, errorLog.line({ code: e.code, cause: e.cause + ' · ' + premiere + 'arquivo=' + which, message: warm.error, measurement: null, extra: { fluss: version, where: 'warmup' } }));
+    } finally {
+      // A próxima importação só numa próxima pausa (o Premiere acabou de travar por alguns segundos).
+      if (tried) pause.lastWarmEnd = Date.now();
     }
     return warm;
   }
+
+  // Uma volta do agendador: lê o projeto e a agulha; se o resto deixa, mede o tempo sem uso; e aquece se for a hora.
+  async function warmTick() {
+    const cfg = schedule.config(settings());
+    const state = () => ({ enabled: settings().warmup !== false, failed: warm.state === 'failed', pending: warmTargets().length > 0,
+      busy: !!(warming || busy), project, slowAt: pause.slowAt, input: pause.input, lastWarmEnd: pause.lastWarmEnd, playing: pause.playing });
+    let d = schedule.wanted(state());
+    if (!d.go || warming || busy) return done(d.go ? { go: false, why: 'ocupado' } : d); // nem consulta o Premiere
+    const t0 = Date.now();
+    let r = null;
+    try { r = await call('poll'); } catch (_) {}
+    const now = Date.now();
+    if (!r || r.error || now - t0 > schedule.DEFAULTS.slowMs) pause.slowAt = now;
+    if (r && !r.error) {
+      seeProject(r.path);
+      const last = pause.last;
+      if (last && r.sequence && last.sequence === r.sequence && last.position !== r.position) pause.movedAt = now;
+      pause.playing = now - pause.movedAt < PLAYING_HOLD_MS;
+      pause.last = { sequence: r.sequence, position: r.position, at: now };
+    }
+    d = schedule.ready(state(), now, cfg);
+    if (!d.go) return done(d);
+    if (pause.idleSource === 'none') return done({ go: false, why: 'sem tempo de inatividade' });
+    try {
+      const a = await keys('idle');
+      if (!Number.isFinite(a.idleMs)) throw new Error('sem idleMs');
+      pause.input = { idleMs: a.idleMs, at: Date.now() };
+      pause.idleSource = 'ok';
+    } catch (_) {
+      // Ajudante sem a medição: o aquecimento volta a ser pelo hover (veja hover()).
+      pause.input = null;
+      pause.idleSource = 'none';
+    }
+    d = schedule.decide(state(), Date.now(), cfg);
+    if (d.go) await warmup();
+    return done(d);
+  }
+  function done(d) { pause.why = d.why; return d; }
+  let ticking = false;
+  const scheduler = setInterval(() => {
+    if (warm.state === 'failed' || !warmTargets().length) { clearInterval(scheduler); return; }
+    if (ticking) return; // o Premiere demorando a responder: uma volta de cada vez
+    ticking = true;
+    warmTick().catch(() => {}).finally(() => { ticking = false; });
+  }, WARM_TICK_MS);
+  if (scheduler && scheduler.unref) scheduler.unref();
 
   const stamp = d => [d.getMonth() + 1, d.getDate()].map(n => String(n).padStart(2, '0')).join('') + '-' +
     [d.getHours(), d.getMinutes(), d.getSeconds()].map(n => String(n).padStart(2, '0')).join('');
@@ -529,15 +589,17 @@
     // Relatórios de 05/12 (Premiere 26.5.2 e 23.6): importar o arquivo de sempre voltou vazio nas duas tentativas;
     // o Premiere devolve a cópia que guardou desse caminho (o aquecimento já importou e desfez a mesma sequência).
     // Então: vazio → a mesma cópia num arquivo e com id novos, importada de novo; e daí em diante na sessão, sempre
-    // arquivo novo (os antigos são apagados).
+    // esse arquivo novo, com um id novo a cada aplicação (os outros são apagados). Até a 0.5.4 era um arquivo novo a
+    // cada aplicação, e cada uma pagava a primeira importação do Premiere (~3,4 s); reimportar o mesmo caminho com
+    // conteúdo e id novos leva ~150 ms (medido em 08/12/2026). Se voltar vazio de novo, outro arquivo novo.
     const fresh = () => {
       const tag = stamp(new Date()) + '-' + (++replaceFreshCount);
       return { file: path.join(path.dirname(REPLACE_FILE), 'Fluss_Substituir_' + tag + '.prproj'), id: freshUuid() };
     };
-    let src = replaceFresh ? fresh() : { file: REPLACE_FILE, id: REPLACE_ID };
+    let src = replaceFresh ? { file: replaceFresh, id: freshUuid() } : { file: REPLACE_FILE, id: REPLACE_ID };
     if (src.id !== REPLACE_ID) built.xml = built.xml.split(REPLACE_ID).join(src.id);
     timing.begin('model_write');
-    removeFreshReplaceFiles();
+    removeFreshReplaceFiles(src.file);
     await saveHelper(src.file, built.xml);
     timing.end();
 
@@ -552,7 +614,7 @@
       if (!err || err.code !== 'FLUSS_IMPORT_EMPTY' || err.fatal) throw err;
       const old = src;
       src = fresh();
-      replaceFresh = true;
+      replaceFresh = src.file;
       built.xml = built.xml.split(old.id).join(src.id);
       await saveHelper(src.file, built.xml);
       timing.setMetadata({ importFresh: 'arquivo novo depois de importação vazia' });
@@ -886,8 +948,11 @@
       return Object.assign({ properties: planner.animatedProperties(before) }, await detectSelection(before));
     },
 
-    warmupState() { return Object.assign({}, warm); },
+    warmupState() { return Object.assign({}, warm, { pause: pause.why, idle: pause.idleSource }); },
     warmup,
+    warmTick,
+    // Mouse no painel: só aquece por aqui se o tempo sem uso não puder ser medido (ajudante sem a medição).
+    hover() { return pause.idleSource === 'none' ? warmup() : Promise.resolve(warm); },
 
     // Recarrega o ExtendScript e a pagina, para valer a versao atual dos arquivos sem reiniciar o Premiere.
     reload() {

@@ -15,6 +15,7 @@
 //   menu       comandos em ordem ({"action":"menu","ids":[57634,"ax:[...]"]}); 57634/57637/57643 = Copy/Paste/Undo
 //   menufind   id de um item pelo texto ({"action":"menufind","names":["Effect Controls"]}); o id e "ax:<caminho>"
 //   types      diagnostico: tipos presentes na area de transferencia
+//   idle       tempo sem teclado e mouse no computador ({"ok":true,"idleMs":1234})
 ObjC.import('Foundation');
 ObjC.import('AppKit');
 ObjC.import('ApplicationServices');
@@ -390,6 +391,14 @@ function handle(req) {
       var p = findPremiere();
       extra.trusted = trusted(true);
       extra.premiere = !!p;
+      break;
+    }
+    // Tempo sem teclado e mouse (pré-aquecimento: roda numa pausa de quem usa). 0 = estado combinado da sessão,
+    // 0xFFFFFFFF = qualquer tipo de evento (kCGAnyInputEventType).
+    case 'idle': {
+      var secs = Number($.CGEventSourceSecondsSinceLastEventType(0, 0xFFFFFFFF));
+      if (!isFinite(secs) || secs < 0) fail('Tempo sem uso indisponível.');
+      extra.idleMs = Math.round(secs * 1000);
       break;
     }
     case 'copy': copyResult = copyClip(String(req.expect || ''), req.waitMs ? Number(req.waitMs) : TIMEOUT_MS); break;

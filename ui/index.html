@@ -36,6 +36,7 @@
             <label><span>Y2</span><input type="number" step="0.01" aria-label="y2"></label>
           </div>
           <div class="fc-time">
+            <label><input type="checkbox" id="animate" checked> Animar</label>
             <label><input type="checkbox" id="loop" checked> Loop</label>
             <label><input type="checkbox" id="speed" checked> Velocidade</label>
             <label><input type="checkbox" id="snap" checked> 5 em 5%</label>
@@ -47,6 +48,11 @@
         <div class="fc-library-tabs" role="tablist" aria-label="Biblioteca de curvas">
           <button id="tabPresets" role="tab" aria-selected="true" aria-controls="chips" tabindex="0">Prontas</button>
           <button id="tabSaved" role="tab" aria-selected="false" aria-controls="savedCurves" tabindex="-1">Salvas <span id="savedCount">0</span></button>
+        </div>
+        <div class="fc-library-tools" id="savedTools" hidden>
+          <button class="fc-icon" id="importCurves" type="button" aria-label="Importar curvas" title="Importar curvas (.json)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11m-4-4 4 4 4-4M5 15v4h14v-4"/></svg></button>
+          <button class="fc-icon" id="exportCurves" type="button" aria-label="Exportar curvas salvas" title="Exportar curvas salvas (.json)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V4m-4 4 4-4 4 4M5 15v4h14v-4"/></svg></button>
+          <input type="file" id="importFile" accept=".json,application/json" hidden>
         </div>
       </div>
       <div class="fc-curve-grid" id="chips" role="tabpanel" aria-labelledby="tabPresets"></div>
@@ -63,4 +69,4 @@
       </form>
     </section></section></div>
 
-</main><script src="../src/curve.js"></script><script src="../cep/host.js"></script><script src="curves.js"></script></body></html>
+</main><script src="../src/curve.js"></script><script src="../src/curve-library.js"></script><script src="../cep/host.js"></script><script src="curves.js"></script></body></html>

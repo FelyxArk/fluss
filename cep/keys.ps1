@@ -10,6 +10,7 @@
 #   focus      Window > Timelines > <sequencia>: foco na timeline com essa sequencia ({"sequence":"..."})
 #   menu       comandos por id, em ordem ({"action":"menu","ids":[32599,57634]})
 #   menufind   id de um item pelo texto ({"action":"menufind","names":["Effect Controls"]})
+#   idle       tempo sem teclado e mouse no computador ({"ok":true,"idleMs":1234})
 param([int]$TimeoutMs = 4000)
 $ErrorActionPreference = 'Stop'
 # Respostas em UTF-8 (o painel le assim; as mensagens tem acentos). O arquivo tem BOM para o PowerShell 5.1 ler os acentos.
@@ -64,6 +65,14 @@ public static class FcWin {
   }
   public static uint Owner(IntPtr h) { uint p; GetWindowThreadProcessId(h, out p); return p; }
   public static bool KeysUp() { return (GetAsyncKeyState(0x10) & 0x8000) == 0 && (GetAsyncKeyState(0x11) & 0x8000) == 0 && (GetAsyncKeyState(0x12) & 0x8000) == 0; }
+  // Tempo sem teclado e mouse no computador (pré-aquecimento: roda numa pausa de quem usa).
+  [StructLayout(LayoutKind.Sequential)] struct LastInput { public uint size; public uint time; }
+  [DllImport("user32.dll")] static extern bool GetLastInputInfo(ref LastInput info);
+  public static long IdleMs() {
+    var li = new LastInput(); li.size = 8;
+    if (!GetLastInputInfo(ref li)) return -1;
+    return (long)unchecked((uint)Environment.TickCount - li.time);
+  }
 }
 '@
 
@@ -175,8 +184,9 @@ while ($null -ne ($line = [Console]::In.ReadLine())) {
   $req = $null
   try {
     $req = $line | ConvertFrom-Json
-    $copyResult = 'ok'; $menuId = $null
+    $copyResult = 'ok'; $menuId = $null; $idleMs = $null
     switch ($req.action) {
+      'idle'  { $idleMs = [FcWin]::IdleMs(); if ($idleMs -lt 0) { throw 'Tempo sem uso indisponível.' } }
       'ping'  { $script:ppro = Get-Process -Name 'Adobe Premiere Pro' -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 } | Select-Object -First 1 }
       'copy'  {
         $wait = if ($req.waitMs) { [int]$req.waitMs } else { $TimeoutMs }
@@ -203,6 +213,7 @@ while ($null -ne ($line = [Console]::In.ReadLine())) {
     # 'continue' dentro de switch nao volta ao laco no PowerShell: o resultado do Copiar sai aqui.
     if ($copyResult -ne 'ok') { Reply @{ ok = $false; reason = $copyResult; ms = $sw.ElapsedMilliseconds } }
     elseif ($null -ne $menuId) { Reply @{ ok = $true; id = $menuId; ms = $sw.ElapsedMilliseconds } }
+    elseif ($null -ne $idleMs) { Reply @{ ok = $true; idleMs = $idleMs; ms = $sw.ElapsedMilliseconds } }
     else { Reply @{ ok = $true; ms = $sw.ElapsedMilliseconds } }
   } catch {
     # Codigo do Fail; senao a excecao do PowerShell, com a acao, a linha e o tipo (para o registro de erros).

@@ -221,13 +221,25 @@ Medido no Premiere 26 com `tools/cep-eval.cjs`:
 
 Por isso o clipe-modelo é gravado **sempre no mesmo arquivo** (`%APPDATA%\Fluss\helpers\Fluss_Modelo_atual.prproj`): só a primeira aplicação da sessão paga a abertura do projeto pelo Premiere. As seguintes levavam ~1,9–2,8 s até a curva estar colada, antes da detecção da seleção (tempos atuais abaixo).
 
-**Pré-aquecimento (ligado por padrão).** A primeira importação de cada arquivo auxiliar na sessão custa 3–5 s; as seguintes, ~150 ms. Quando o mouse entra no painel, com um projeto aberto há pelo menos 15 s e um clipe selecionado, o painel importa no **próprio projeto** o arquivo que a próxima aplicação vai usar (Colar atributos ou Substituir, pelo clipe selecionado) e desfaz na mesma chamada pelo QE (`qe.project.undo()`). Depois confere que o histórico, as sequências e os itens da raiz voltaram ao que eram e que a sequência ativa é a mesma. Não troca de projeto nem de sequência, e nada fica no projeto. No hover seguinte aquece o outro arquivo (uma seleção parcial no Effect Controls também vai pelo Substituir). Regras:
+**Pré-aquecimento (ligado por padrão).** A primeira importação de cada arquivo auxiliar na sessão trava o Premiere por ~3,4 s (5 s na primeira da sessão); as seguintes, ~150 ms. Medido em 08/12/2026 (Premiere 26.5.3): o tempo é o mesmo com o modelo, com 1 s de silêncio no lugar do áudio de 19 MB ou com uma sequência exportada de outro projeto. É um custo fixo por caminho, e o que dá para escolher é **quando** ele acontece.
+
+O painel importa no **próprio projeto** o arquivo que a aplicação vai usar e desfaz na mesma chamada pelo QE (`qe.project.undo()`). Depois confere que o histórico, as sequências e os itens da raiz voltaram ao que eram e que a sequência ativa é a mesma. Não troca de projeto nem de sequência, e nada fica no projeto. Primeiro o do Colar atributos, depois o do Substituir. Não depende de clipe selecionado.
+
+**Quando** (`src/warm-schedule.cjs`, desde a 0.5.5): numa pausa de quem usa. A cada 1,5 s, enquanto falta aquecer, o painel lê o projeto aberto e a posição da agulha (`Fluss.poll`) e, se o resto deixa, pergunta ao ajudante de menus há quanto tempo não há teclado nem mouse no computador (`GetLastInputInfo` no Windows, `CGEventSourceSecondsSinceLastEventType` no Mac). Aquece quando:
+- o projeto está aberto há pelo menos 15 s e o Premiere responde rápido (menos de 250 ms) há 6 s;
+- alguém usou o Premiere depois que o projeto apareceu (enquanto um projeto abre, quem usa costuma só esperar);
+- não há teclado nem mouse há 3 s;
+- a agulha não andou nos últimos 5 s (reproduzindo, mesmo em loop, não aquece);
+- um arquivo por pausa: o segundo só depois de alguém usar de novo e parar.
+
+Até a 0.5.4 o aquecimento rodava quando o mouse entrava no painel, e a trava caía justo quando a pessoa ia usar o painel (e, com um clique logo em seguida no Aplicar, a espera era a mesma). O hover só vale agora se o tempo sem uso não puder ser medido (ajudante sem a medição). Regras que continuam:
 - Só arquivos pequenos feitos do projeto-modelo, nunca a cópia da sua sequência.
-- No máximo uma tentativa a cada 3 s.
 - Se algo falhar, não tenta de novo na sessão.
 - Um Aplicar durante o aquecimento espera ele terminar.
 
-Efeitos colaterais: o Premiere marca o projeto como modificado (*) e fica um Refazer no histórico até a próxima ação. Para desligar, `{ "warmup": false }` no `settings.json`. A primeira versão (02/12/2026) importava num projeto temporário e foi abandonada: trocava o projeto visível, um clique no Aplicar se perdia e o projeto aparecia nos Recentes.
+Tempos ajustáveis no `settings.json`: `warmupStableMs`, `warmupIdleMs`, `warmupResponsiveMs`. Efeitos colaterais: o Premiere marca o projeto como modificado (*) e fica um Refazer no histórico até a próxima ação. Para desligar, `{ "warmup": false }` no `settings.json`. A primeira versão (02/12/2026) importava num projeto temporário e foi abandonada: trocava o projeto visível, um clique no Aplicar se perdia e o projeto aparecia nos Recentes.
+
+**Substituir depois de uma importação vazia.** Quando o Premiere devolve vazio a importação do arquivo de sempre (relatórios de 05/12), a cópia vai para um arquivo novo com id novo e a sessão segue nesse arquivo, com um id novo a cada aplicação. Até a 0.5.4 era um arquivo novo a cada aplicação, e cada uma pagava os ~3,4 s da primeira importação; reimportar o mesmo caminho com conteúdo e id novos leva ~150 ms (medido em 08/12/2026, sem nenhuma importação vazia em 9 seguidas). Se voltar vazio de novo, outro arquivo novo.
 
 **Tempos depois da otimização** (02/12/2026, projeto de teste, cache quente):
 

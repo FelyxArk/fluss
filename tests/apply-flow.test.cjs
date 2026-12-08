@@ -156,7 +156,7 @@ test('verify: igual passa; valor, tempo e clipe diferentes sao apontados', () =>
 });
 
 // Premiere simulado para cep/host.js.
-function simulate({ blend, tamperAfterPaste = false, wrongActive = false, projectOpen = true, settingsJson = null, copyFails = [], targetOverride = null, realTemplate = false, helperFor = null, selectAll = true, version = '26.1.0', warmFileResult = null, projectFile = null, undoCounter = 'ok', selectEffect = null, markInHistory = false, platform = 'win32' } = {}) {
+function simulate({ blend, tamperAfterPaste = false, wrongActive = false, projectOpen = true, settingsJson = null, copyFails = [], targetOverride = null, realTemplate = false, helperFor = null, selectAll = true, version = '26.1.0', warmFileResult = null, projectFile = null, undoCounter = 'ok', selectEffect = null, markInHistory = false, platform = 'win32', idleMs = 0, playing = false } = {}) {
   const appData = fs.mkdtempSync(path.join(os.tmpdir(), 'fc-'));
   // Pasta de dados do painel: %APPDATA%\Fluss no Windows, $HOME/Library/Application Support/Fluss no Mac.
   const dataDir = platform === 'darwin' ? path.join(appData, 'Library', 'Application Support', 'Fluss') : path.join(appData, 'Fluss');
@@ -222,6 +222,8 @@ function simulate({ blend, tamperAfterPaste = false, wrongActive = false, projec
       projectVersions.push(helper.projectVersion(helper.load(r.file)));
       return warmFileResult || { ms: 3400, imported: true };
     },
+    // Consulta do agendador do pré-aquecimento: projeto aberto e a agulha (andando = reproduzindo).
+    poll: () => ({ path: projectOpen ? (projectFile || 'C:/Projetos/edicao.prproj') : '', sequence: 'seq-edit', position: playing ? String(++pollTick) : '0' }),
     removeHelpers: () => ({ removed: 0 }),
     importHelper: r => {
       files.push(r.file);
@@ -250,7 +252,7 @@ function simulate({ blend, tamperAfterPaste = false, wrongActive = false, projec
     active: () => ({ sequenceId: wrongActive ? 'outra' : activeSeq, selected: activeSeq === target.sequenceId ? [target.nodeId] : ['h1'] }),
     readClip: r => { assert.strictEqual(r.sequenceId, target.sequenceId); assert.strictEqual(r.items[0].nodeId, target.nodeId); log.push('reread ' + r.items.map(i => i.kind).join('+')); return Object.assign({}, target, { activeSequenceId: activeSeq }); }
   };
-  let activeSeq = 'seq-edit';
+  let activeSeq = 'seq-edit', pollTick = 0;
   const window = {
     CustomEvent: class { constructor(type, init) { this.type = type; this.detail = init && init.detail; } },
     dispatchEvent: ev => { statuses.push(ev.detail && ev.detail.text); },
@@ -276,6 +278,8 @@ function simulate({ blend, tamperAfterPaste = false, wrongActive = false, projec
     child.stdout.setEncoding = () => {};
     child.stdin = { write(line) {
       const request = JSON.parse(line), action = request.action, focus = !!request.timelineKey;
+      // Tempo sem teclado e mouse (pré-aquecimento): fora do registro, o agendador pergunta o tempo todo.
+      if (action === 'idle') { setImmediate(() => child.stdout.emit('data', JSON.stringify(idleMs === null ? { ok: false, error: 'sem medição' } : { ok: true, idleMs }) + String.fromCharCode(10))); return; }
       if (action === 'menufind') { setImmediate(() => child.stdout.emit('data', '{"ok":true,"id":32599}\n')); return; }
       if (action === 'menu') {
         if (request.ids.includes(57637) && selectAll && !selectEffect) { probePasted = true; probeUndo++; }
@@ -306,7 +310,7 @@ function simulate({ blend, tamperAfterPaste = false, wrongActive = false, projec
   const cleanup = () => { fs.rmSync(appData, { recursive: true, force: true }); fs.rmSync(fakeRoot, { recursive: true, force: true }); };
   const errorsFile = path.join(dataDir, 'erros.jsonl');
   const errors = () => (fs.existsSync(errorsFile) ? fs.readFileSync(errorsFile, 'utf8').split('\n').filter(Boolean).map(l => JSON.parse(l)) : []);
-  return { host: window.FlussHost, log, files, statuses, cleanup, errors, projectVersions, qeUndos: () => qeUndos, probe: () => ({ marks: marks.size, undo: probeUndo, hist: hist.length }), open: () => { projectOpen = true; }, helpers: path.join(dataDir, 'helpers'), spawns };
+  return { host: window.FlussHost, log, files, statuses, cleanup, errors, projectVersions, qeUndos: () => qeUndos, probe: () => ({ marks: marks.size, undo: probeUndo, hist: hist.length }), open: () => { projectOpen = true; }, helpers: path.join(dataDir, 'helpers'), spawns, setIdle: v => { idleMs = v; }, setPlaying: v => { playing = v; } };
 }
 
 test('painel: aplica com Copiar do clipe-modelo e Colar atributos no destino, nessa ordem', async () => {
@@ -746,4 +750,57 @@ test('modelo real: o silêncio passa a apontar para a pasta dos auxiliares (port
   assert.ok(r.xml.includes('<RelativePath>.\\silencio-estereo.wav</RelativePath>'));
   // O resto do modelo continua utilizável.
   assert.strictEqual(helper.inspect(r.xml).sequenceId, helper.inspect(xml).sequenceId);
+});
+
+// 0.5.5: o aquecimento trava o Premiere ~3,4 s por arquivo (custo fixo): roda numa pausa de quem usa, não no hover.
+const PAUSE = { warmupStableMs: 0, warmupRetryMs: 0, warmupIdleMs: 0, warmupResponsiveMs: 0 };
+const warmed = s => s.log.filter(l => l.startsWith('warmFile'));
+const tick = ms => new Promise(r => setTimeout(r, ms));
+
+test('pre-aquecimento: sozinho numa pausa, sem clipe selecionado, um arquivo por vez (Colar atributos e depois Substituir)', async () => {
+  const s = simulate({ settingsJson: PAUSE, targetOverride: { error: 'nenhum clipe selecionado' } });
+  await tick(5); // o painel acabou de ver o projeto: o uso conta depois disso
+  const d = await s.host.warmTick();
+  assert.ok(d.go, JSON.stringify(d));
+  assert.deepStrictEqual(warmed(s), ['warmFile Fluss_Modelo_atual.prproj']);
+  await tick(5);
+  await s.host.warmTick();
+  assert.deepStrictEqual(warmed(s), ['warmFile Fluss_Modelo_atual.prproj', 'warmFile Fluss_Substituir_atual.prproj']);
+  assert.strictEqual((await s.host.warmTick()).why, 'aquecido');
+  assert.deepStrictEqual(s.statuses, [], 'sem mensagens no painel');
+  s.cleanup();
+});
+
+test('pre-aquecimento: não aquece em uso nem com o Premiere reproduzindo; o hover não aquece quando dá para medir a pausa', async () => {
+  const s = simulate({ settingsJson: Object.assign({}, PAUSE, { warmupIdleMs: 3000 }) });
+  await tick(5); // o painel acabou de ver o projeto: o uso conta depois disso
+  assert.strictEqual((await s.host.warmTick()).why, 'em uso');
+  await s.host.hover();
+  assert.deepStrictEqual(warmed(s), []);
+  const p = simulate({ settingsJson: PAUSE, playing: true });
+  await tick(5); // o painel acabou de ver o projeto: o uso conta depois disso
+  await p.host.warmTick(); // a primeira consulta só guarda onde a agulha está
+  await tick(5);
+  assert.strictEqual((await p.host.warmTick()).why, 'reproduzindo');
+  assert.deepStrictEqual(warmed(p).slice(1), [], 'nada além do primeiro arquivo enquanto reproduz');
+  s.cleanup(); p.cleanup();
+});
+
+test('pre-aquecimento: sem medição do tempo sem uso, volta a ser pelo hover', async () => {
+  const s = simulate({ settingsJson: PAUSE, idleMs: null });
+  await tick(5); // o painel acabou de ver o projeto: o uso conta depois disso
+  assert.strictEqual((await s.host.warmTick()).why, 'sem tempo de inatividade');
+  assert.deepStrictEqual(warmed(s), []);
+  await s.host.hover();
+  assert.deepStrictEqual(warmed(s), ['warmFile Fluss_Modelo_atual.prproj']);
+  s.cleanup();
+});
+
+test('pre-aquecimento: desligado no settings.json, o painel nem consulta o Premiere', async () => {
+  const s = simulate({ settingsJson: Object.assign({}, PAUSE, { warmup: false }) });
+  await tick(5); // o painel acabou de ver o projeto: o uso conta depois disso
+  assert.strictEqual((await s.host.warmTick()).why, 'desligado');
+  await s.host.hover();
+  assert.deepStrictEqual(warmed(s), []);
+  s.cleanup();
 });
