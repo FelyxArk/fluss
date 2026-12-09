@@ -81,6 +81,10 @@ var Fluss = (function () {
     return { 'native': true, matchName: String(comp.matchName), name: String(comp.displayName), params: params };
   }
   function tracksOf(seq, kind) { return kind === 'audio' ? seq.audioTracks : seq.videoTracks; }
+  function mediaPathOf(media) {
+    if (!media || typeof media.getMediaPath !== 'function') return '';
+    try { return String(media.getMediaPath() || ''); } catch (e) { return ''; }
+  }
   function describeClip(seq, clip, kind) {
     var comps = [];
     for (var i = 0; i < clip.components.numItems; i++) {
@@ -96,6 +100,9 @@ var Fluss = (function () {
       inTicks: String(clip.inPoint.ticks), outTicks: String(clip.outPoint.ticks),
       startTicks: String(clip.start.ticks), endTicks: String(clip.end.ticks),
       mediaId: media ? String(media.nodeId) : '',
+      // Arquivo da midia: o mesmo arquivo importado duas vezes no projeto vira dois itens, e a importacao da copia
+      // liga o clipe a um deles (Felix 09/12, G40: photo-pic2.png e felix_femboy-1.png repetidos).
+      mediaPath: mediaPathOf(media),
       mediaIsSequence: !!(media && typeof media.isSequence === 'function' && media.isSequence()),
       components: comps
     };

@@ -200,6 +200,14 @@ test('verifyReplaceSource e verifyReplace: mesma mídia, trecho, efeitos, keyfra
   const bad = (v, a) => verifyReplace(before, Object.assign(videoRead(Object.assign({ nodeId: 'v9', linked: [{ kind: 'audio', nodeId: 'a9' }] }, v)), { audio: audioRead(Object.assign({ nodeId: 'a9' }, a)) })).problems.join(' ');
   assert.match(bad({ mediaIsSequence: true }), /aninhada/);
   assert.match(bad({ mediaId: 'm2' }), /mídia/);
+  // O mesmo arquivo em outro item do projeto (importado duas vezes) é a mesma mídia; outro arquivo, ou sem arquivo, não.
+  const withPath = (id, file) => ({ mediaId: id, mediaPath: file });
+  const A = 'E:\\Fotos\\a.png', B = 'E:\\Fotos\\b.png';
+  const beforeP = Object.assign(videoRead(withPath('m1', A)), { audio: audioRead(withPath('m1', A)) });
+  const srcP = (v, a) => verifyReplaceSource(beforeP, Object.assign(videoRead(Object.assign({ nodeId: 'sv' }, v)), { audio: audioRead(Object.assign({ nodeId: 'sa' }, a)) }));
+  assert.deepStrictEqual(srcP(withPath('m2', 'e:/fotos/A.PNG'), withPath('m2', A)), { ok: true, problems: [] });
+  assert.match(srcP(withPath('m2', B), withPath('m1', A)).problems.join(' '), /mídia não é a mesma \(b\.png em vez de a\.png\)/);
+  assert.match(srcP(withPath('m2', ''), withPath('m1', A)).problems.join(' '), /sem arquivo em vez de a\.png/);
   assert.match(bad({ startTicks: '0' }), /lugar/);
   assert.match(bad({ components: [opacityFx, transform(), transform()] }), /efeitos não ficaram/);
   assert.match(bad({ components: [opacityFx, transform([[10, 0], [11, 50]])] }), /vale 50/);

@@ -266,11 +266,18 @@ function compareAll(want, got, label) {
   });
   return problems;
 }
+// Felix 09/12 (FLUSS_SOURCE_MISMATCH, G40): o mesmo arquivo importado duas vezes vira dois itens no projeto, e a cópia
+// importada pode ficar ligada ao outro. Mesmo arquivo = mesma mídia. Sem arquivo (cor sólida, camada de ajuste) não
+// vale: a importação cria um item novo.
+function normPath(p) { return String(p || '').replace(/\\/g, '/').toLowerCase(); }
+function sameFile(a, b) { return !!a && !!b && normPath(a) === normPath(b); }
+function fileName(p) { return String(p || '').split(/[\\/]/).pop(); }
 // Mesmo trecho da mesma mídia: posição, duração, ponto de entrada e item de mídia (não uma sequência aninhada).
 function sameClip(want, got, label, { position = true } = {}) {
   const problems = [];
   if (got.mediaIsSequence) return [`${label}: virou uma sequência aninhada.`];
-  if (want.mediaId && got.mediaId !== want.mediaId) problems.push(`${label}: a mídia não é a mesma.`);
+  if (want.mediaId && got.mediaId !== want.mediaId && !sameFile(want.mediaPath, got.mediaPath))
+    problems.push(`${label}: a mídia não é a mesma` + (got.mediaPath || want.mediaPath ? ` (${fileName(got.mediaPath) || 'sem arquivo'} em vez de ${fileName(want.mediaPath) || 'sem arquivo'}).` : '.'));
   if (String(got.inTicks) !== String(want.inTicks) || String(got.outTicks) !== String(want.outTicks)) problems.push(`${label}: o trecho da mídia mudou.`);
   if (position && (String(got.startTicks) !== String(want.startTicks) || String(got.endTicks) !== String(want.endTicks))) problems.push(`${label}: o clipe mudou de lugar ou de duração.`);
   if (!position && BigInt(got.endTicks) - BigInt(got.startTicks) !== BigInt(want.endTicks) - BigInt(want.startTicks)) problems.push(`${label}: a duração mudou.`);
