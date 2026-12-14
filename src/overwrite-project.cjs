@@ -16,6 +16,10 @@ const KIND_ITEM = { video: 'VideoClipTrackItem', audio: 'AudioClipTrackItem' };
 // Tipos de controle de vídeo que interpolam: deslizante (2), ângulo (3) e ponto (6).
 const CURVED_CONTROLS = new Set(['2', '3', '6']);
 
+// Numa trilha, os clipes ficam em <ClipItems> e as transições em <TransitionItems>, cada lista com o seu Index.
+const CLIP_ITEMS = /<ClipItems Version="\d+">[\s\S]*?<\/ClipItems>/;
+const TRANSITIONS = /(<TransitionItems Version="\d+">)\s*<TrackItems Version="\d+">[\s\S]*?<\/TrackItems>/;
+
 // Trilhas de um tipo, na ordem, cada uma com a lista de clipes (ids, na ordem do Index).
 function tracks(map, sequenceId, kind) {
   const seq = map.get(sequenceId);
@@ -26,7 +30,8 @@ function tracks(map, sequenceId, kind) {
     .sort((a, b) => a[1] - b[1])
     .map(m => {
       const track = map.get(m[2]);
-      const items = track ? [...track.text.matchAll(/<TrackItem Index="(\d+)" ObjectU?Ref="([^"]+)"\/>/g)].sort((a, b) => a[1] - b[1]).map(t => t[2]) : [];
+      const clips = track ? (CLIP_ITEMS.exec(track.text) || [''])[0] : '';
+      const items = [...clips.matchAll(/<TrackItem Index="(\d+)" ObjectU?Ref="([^"]+)"\/>/g)].sort((a, b) => a[1] - b[1]).map(t => t[2]);
       return { id: m[2], track, items };
     });
 }
@@ -114,15 +119,16 @@ function curveItem(map, item, bezier, { kind = 'video', only = null } = {}) {
   return { edits, curved };
 }
 
-// Deixa na trilha só o clipe pedido (keepId) ou nenhum.
+// Deixa na trilha só o clipe pedido (keepId) ou nenhum, e nenhuma transição: sem os clipes vizinhos elas ficam
+// soltas na cópia (o Colar leva só o clipe, então as transições dele também não fazem falta).
 function keepOnly(t, keepId) {
   if (!t.track) return null;
   const kept = keepId ? [keepId] : [];
   const body = kept.map((id, i) => `<TrackItem Index="${i}" ObjectRef="${id}"/>`);
-  const text = t.track.text.replace(/(<TrackItems Version="\d+">)[\s\S]*?(\n\t*<\/TrackItems>)/, (m, open, close) => {
+  const text = t.track.text.replace(CLIP_ITEMS, clips => clips.replace(/(<TrackItems Version="\d+">)[\s\S]*?(\n\t*<\/TrackItems>)/, (m, open, close) => {
     const indent = (/\n(\t*)<TrackItem /.exec(m) || [null, '\t\t\t\t\t'])[1];
     return open + body.map(b => '\n' + indent + b).join('') + close;
-  });
+  })).replace(TRANSITIONS, '$1');
   return text === t.track.text ? null : { obj: t.track, text };
 }
 
@@ -133,9 +139,17 @@ function build(xml, target, bezier, { newId, name, requireCurves = true, compact
   const parts = ['video', 'audio'].filter(k => target[k]);
   if (!parts.length) fail('FLUSS_REPLACE_NOTHING', 'Nada para sobrescrever.');
   const found = {}, edits = [], curved = [], chosen = only ? new Set(only) : null;
+  // Transições que a cópia vai deixar para trás (só para o relatório de erros).
+  let transitions = 0;
+  for (const kind of ['video', 'audio'])
+    for (const t of tracks(map, target.sequenceId, kind))
+      transitions += ((TRANSITIONS.exec(t.track ? t.track.text : '') || [''])[0].match(/<TrackItem Index=/g) || []).length;
   for (const kind of parts) {
     found[kind] = findItem(map, target.sequenceId, Object.assign({ kind }, target[kind]));
-    const c = curveItem(map, found[kind].item, bezier, { kind, only: chosen });
+    // O clipe também aponta para as transições dele, que saem da trilha (keepOnly).
+    const item = found[kind].item, bare = item.text.replace(/\n\t*<(?:Head|Tail)Transition ObjectRef="[^"]+"\/>/g, '');
+    if (bare !== item.text) edits.push({ obj: item, text: bare });
+    const c = curveItem(map, item, bezier, { kind, only: chosen });
     edits.push(...c.edits);
     curved.push(...c.curved.map(x => Object.assign({ kind }, x)));
   }
@@ -185,7 +199,7 @@ function build(xml, target, bezier, { newId, name, requireCurves = true, compact
   out = slimLinks(out, newId);
   out = slimBins(out, newId);
   const pruned = prune(out);
-  return { xml: pruned.xml, sequenceId: newId, name, curved, removed: pruned.removed };
+  return { xml: pruned.xml, sequenceId: newId, name, curved, removed: pruned.removed, transitions };
 }
 
 // Referências de um objeto a outros objetos de primeiro nível. Blocos internos com ObjectID próprio (como a lista de

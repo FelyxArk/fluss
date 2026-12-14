@@ -213,6 +213,11 @@ function planReplace(read, bezier, { name, only } = {}) {
   if (!read || read.error) fail(read && read.code || 'FLUSS_PLAN_NO_READ', read && read.error ? read.error : 'Não foi possível ler o clipe.');
   if (typeof read.trackIndex !== 'number' || read.trackIndex < 0) fail('FLUSS_TRACK_NOT_FOUND', 'Não achei a trilha do clipe.');
   const audioOnly = read.kind === 'audio';
+  // Felix 14/12 (Transform num Adjustment Layer): camada de ajuste e cor sólida não têm arquivo. Importar a cópia faz o
+  // Premiere criar outra camada, de outro tamanho (1920×1920 e 1080×1080 medidos num projeto 1920×1080), e a colagem
+  // liga o clipe a ela: âncora e posição mudam. Recusa antes de exportar ou importar qualquer coisa.
+  if (!audioOnly && read.mediaId && read.mediaPath === '' && typeof read.mediaName === 'string' && !read.mediaIsSequence)
+    fail('FLUSS_REPLACE_SYNTHETIC', `"${read.mediaName || read.clip}" não tem arquivo (camada de ajuste ou cor sólida). Nele o Fluss só aplica curva em Motion e Opacity; para efeitos como o Transform, use um clipe com arquivo.`);
   const linked = audioOnly ? [] : (read.linked || []).filter(l => l.kind === 'audio');
   if (linked.length > 1) fail('FLUSS_MANY_LINKED_AUDIO', 'O clipe tem mais de um clipe de áudio vinculado. Por enquanto o Substituir aceita só um.');
   if (linked.length && !(linked[0].trackIndex >= 0)) fail('FLUSS_LINKED_TRACK_NOT_FOUND', 'Não achei a trilha do áudio vinculado.');

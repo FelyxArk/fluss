@@ -103,6 +103,8 @@ var Fluss = (function () {
       // Arquivo da midia: o mesmo arquivo importado duas vezes no projeto vira dois itens, e a importacao da copia
       // liga o clipe a um deles (Felix 09/12, G40: photo-pic2.png e felix_femboy-1.png repetidos).
       mediaPath: mediaPathOf(media),
+      // Midia sem arquivo (camada de ajuste, cor solida): a importacao da copia cria um item novo com o mesmo nome.
+      mediaName: media ? String(media.name) : '',
       mediaIsSequence: !!(media && typeof media.isSequence === 'function' && media.isSequence()),
       components: comps
     };
@@ -306,17 +308,21 @@ var Fluss = (function () {
           if (!known[String(app.project.sequences[k].sequenceID)]) list.push(app.project.sequences[k]);
         return list;
       }
-      app.project.importSequences(r.file, [r.sequenceId]);
+      var answer = app.project.importSequences(r.file, [r.sequenceId]);
       lap('importSequences');
       var added = addedSequences();
       // Às vezes (medido: 1 em 4 a 1 em 12 importações seguidas) a importação pelo cache volta vazia em ~350 ms.
       // Uma segunda chamada recarrega o arquivo inteiro (~3 s) e traz a sequência.
       if (added.length === 0) {
-        app.project.importSequences(r.file, [r.sequenceId]);
+        answer = app.project.importSequences(r.file, [r.sequenceId]);
         lap('importRetry');
         added = addedSequences();
       }
-      if (added.length !== 1) fail(added.length ? 'FLUSS_IMPORT_MANY' : 'FLUSS_IMPORT_EMPTY', 'A sequência auxiliar não foi importada (' + added.length + ' novas).');
+      if (added.length !== 1) {
+        var extra = 0;
+        for (i = 0; i < root.children.numItems; i++) if (!rootKnown[String(root.children[i].nodeId)]) extra++;
+        fail(added.length ? 'FLUSS_IMPORT_MANY' : 'FLUSS_IMPORT_EMPTY', 'A sequência auxiliar não foi importada (' + added.length + ' novas; retorno=' + answer + ', itens novos=' + extra + ').');
+      }
       // Este caminho já está no cache do Premiere: o pré-aquecimento não precisa importá-lo.
       $.global.__flussWarmFiles = $.global.__flussWarmFiles || {};
       $.global.__flussWarmFiles[r.file] = true;

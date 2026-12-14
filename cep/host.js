@@ -579,7 +579,7 @@
     if (exportedVersion) versions = Object.assign({}, versions, { exported: exportedVersion });
     try { fs.unlinkSync(EXPORT_FILE); } catch (_) {}
     const built = replacer.build(exported, rp.target, bezier, { newId: REPLACE_ID, name, only: rp.only });
-    timing.setMetadata({ chosenProperties: rp.only ? rp.only.length : 'todas', exportedMB: +(exported.length / 1e6).toFixed(1), sourceMB: +(built.xml.length / 1e6).toFixed(2) });
+    timing.setMetadata({ chosenProperties: rp.only ? rp.only.length : 'todas', exportedMB: +(exported.length / 1e6).toFixed(1), sourceMB: +(built.xml.length / 1e6).toFixed(2), transitions: built.transitions });
     // A cópia leva só o clipe e o que ele usa; passa disso só com efeitos que guardam muitos dados (ex.: Warp
     // Stabilizer já analisado). Importar um arquivo enorme trava o Premiere: melhor recusar.
     if (built.xml.length > REPLACE_MAX_BYTES)

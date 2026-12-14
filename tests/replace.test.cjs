@@ -74,6 +74,34 @@ test('build: cópia enxuta (vínculos de clipes removidos, pastas com itens não
   assert.deepStrictEqual(helper.refs('<A><B ObjectRef="7"/><C>&lt;D ObjectRef="8"/&gt;</C></A>'), ['7']);
 });
 
+test('planReplace: clipe sem arquivo (camada de ajuste) é recusado antes de exportar', () => {
+  const read = videoRead({ mediaPath: '', mediaName: 'Adjustment Layer', linked: [] });
+  assert.throws(() => planReplace(read, CURVE, { name: 'x' }), e => e.code === 'FLUSS_REPLACE_SYNTHETIC' && /Adjustment Layer/.test(e.message));
+  assert.doesNotThrow(() => planReplace(videoRead({ mediaPath: 'E:\\a.mp4', linked: [] }), CURVE, { name: 'x' }));
+});
+
+test('build: a cópia sai sem transições (das outras trilhas, dos vizinhos e do próprio clipe)', () => {
+  let xml = helper.load(FIXTURE);
+  const v1 = ow.tracks(helper.objects(xml), SEQ, 'video')[0].items;
+  const transition = id => `\n\t<VideoTransitionTrackItem ObjectID="${id}" ClassID="00000000-0000-0000-0000-000000000000" Version="6">\n\t\t<Alignment>0</Alignment>\n\t</VideoTransitionTrackItem>`;
+  xml = xml.replace(/\n<\/PremiereData>/, transition('9001') + transition('9002') + '\n</PremiereData>');
+  // O clipe 4 tem uma transição na saída, listada na trilha V1; a trilha V2 (sem clipes a manter) tem outra.
+  xml = xml.replace(new RegExp(`(\\n\\t<VideoClipTrackItem ObjectID="${v1[4]}"[\\s\\S]*?)(\\n\\t*<SubClip ObjectRef="\\d+"/>)`), '$1$2\n\t\t\t<TailTransition ObjectRef="9001"/>');
+  let n = 0;
+  xml = xml.replace(/(<TransitionItems Version="\d+">)/g, (m) => {
+    const id = ['9001', '9002'][n++];
+    return id ? `${m}\n\t\t\t\t<TrackItems Version="1">\n\t\t\t\t\t<TrackItem Index="0" ObjectRef="${id}"/>\n\t\t\t\t</TrackItems>` : m;
+  });
+  assert.strictEqual(n >= 2, true, 'o projeto de teste tem listas de transições');
+  // A lista de transições não conta como clipe.
+  assert.deepStrictEqual(ow.tracks(helper.objects(xml), SEQ, 'video')[0].items, v1);
+  const r = ow.build(xml, { sequenceId: SEQ, video: CLIP4 }, CURVE, { newId: NEW_ID, name: 'Fluss Modelo x' });
+  assert.strictEqual(r.transitions, 2);
+  assert.ok(!/TransitionTrackItem|Transition ObjectRef/.test(r.xml), 'nenhuma transição nem apontamento para uma');
+  assert.ok(!/<TransitionItems Version="\d+">\s*<TrackItems/.test(r.xml));
+  assert.deepStrictEqual(ow.tracks(helper.objects(r.xml), NEW_ID, 'video').map(t => t.items.length), [1, 0, 0]);
+});
+
 test('build: compactar põe a trilha do clipe como a primeira e tira as outras', () => {
   const r = ow.build(helper.load(FIXTURE), { sequenceId: SEQ, video: CLIP4 }, CURVE, { newId: NEW_ID, name: 'Fluss Modelo x', compact: true });
   const map = helper.objects(r.xml);
@@ -208,6 +236,11 @@ test('verifyReplaceSource e verifyReplace: mesma mídia, trecho, efeitos, keyfra
   assert.deepStrictEqual(srcP(withPath('m2', 'e:/fotos/A.PNG'), withPath('m2', A)), { ok: true, problems: [] });
   assert.match(srcP(withPath('m2', B), withPath('m1', A)).problems.join(' '), /mídia não é a mesma \(b\.png em vez de a\.png\)/);
   assert.match(srcP(withPath('m2', ''), withPath('m1', A)).problems.join(' '), /sem arquivo em vez de a\.png/);
+  // Camada de ajuste / cor sólida (sem arquivo): o item novo da importação é outro, mesmo com o mesmo nome.
+  const adj = (id, name) => ({ mediaId: id, mediaPath: '', mediaName: name });
+  const beforeA = Object.assign(videoRead(adj('m1', 'Adjustment Layer')), { audio: audioRead(adj('m1', 'Adjustment Layer')) });
+  const srcA = (v, a) => verifyReplaceSource(beforeA, Object.assign(videoRead(Object.assign({ nodeId: 'sv' }, v)), { audio: audioRead(Object.assign({ nodeId: 'sa' }, a)) }));
+  assert.match(srcA(adj('m7', 'Adjustment Layer'), adj('m1', 'Adjustment Layer')).problems.join(' '), /mídia não é a mesma/);
   assert.match(bad({ startTicks: '0' }), /lugar/);
   assert.match(bad({ components: [opacityFx, transform(), transform()] }), /efeitos não ficaram/);
   assert.match(bad({ components: [opacityFx, transform([[10, 0], [11, 50]])] }), /vale 50/);
