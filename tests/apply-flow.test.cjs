@@ -520,6 +520,28 @@ test('projeto-modelo real (template/): a curva entra so nos parametros animados'
   assert.strictEqual((out.xml.match(/<Name>Fluss Modelo real<\/Name>/g) || []).length >= 1, true);
 });
 
+test('projeto-modelo rebaixado para o Premiere 25 (v43): propriedade parada leva IsTimeVarying=false', { skip: !fs.existsSync(path.join(ROOT, 'template', 'FlussModelo.prproj')) }, () => {
+  // Felix 26/12: no Premiere 25.1 o clipe-modelo veio com todas as propriedades do Motion animadas (FLUSS_HELPER_MISMATCH).
+  const xml = helper.withProjectVersion(helper.load(path.join(ROOT, 'template', 'FlussModelo.prproj')), 43);
+  const out = helper.prepare(xml, plan(targetRead(), B, { includeStatic: true }), 'Fluss Modelo v43');
+  const back = helper.inspect(out.xml.split('<Name>Fluss Modelo v43</Name>').join('<Name>Fluss Modelo</Name>'));
+  const param = (e, i) => back.map.get(back.components[e].params[i]).text;
+  assert.match(param('motion', 1), /<IsTimeVarying>true<\/IsTimeVarying>[\s\S]*<Keyframes>/);
+  for (const i of [0, 2, 4, 5]) {
+    assert.match(param('motion', i), /<IsTimeVarying>false<\/IsTimeVarying>\s*<StartKeyframe>/, 'Motion ' + i);
+    assert.doesNotMatch(param('motion', i), /<Keyframes>/);
+  }
+  assert.match(param('opacity', 0), /<IsTimeVarying>false<\/IsTimeVarying>/);
+  // Nenhuma propriedade de vídeo fica sem a marca, e nenhuma ganha duas.
+  for (const m of out.xml.matchAll(/<(VideoComponentParam|PointComponentParam)\b[^>]*[^/]>[\s\S]*?<\/\1>/g)) {
+    if (!/<StartKeyframe>/.test(m[0])) continue;
+    assert.strictEqual((m[0].match(/<IsTimeVarying>/g) || []).length, 1, m[0].slice(0, 200));
+  }
+  // No 26 (sem rebaixar) o modelo continua como o Premiere 26 grava.
+  const modern = helper.prepare(helper.load(path.join(ROOT, 'template', 'FlussModelo.prproj')), plan(targetRead(), B, { includeStatic: true }), 'Fluss Modelo 26');
+  assert.strictEqual(modern.xml.includes('<IsTimeVarying>false</IsTimeVarying>\n\t\t<StartKeyframe>-91445760000000000,80.'), false);
+});
+
 test('painel: durante a conferencia em segundo plano, outro Aplicar espera', async () => {
   const s = simulate();
   const first = await s.host.apply({ bezier: B });

@@ -321,6 +321,9 @@ var Fluss = (function () {
       if (added.length !== 1) {
         var extra = 0;
         for (i = 0; i < root.children.numItems; i++) if (!rootKnown[String(root.children[i].nodeId)]) extra++;
+        // Felix 19/12 (sequência aninhada): a importação trouxe a auxiliar e cópias das aninhadas. Nenhuma está em uso
+        // (acabaram de chegar): saem do projeto antes do aviso, para não sobrar "Sequência aninhada 18" duplicada.
+        for (i = 0; i < added.length; i++) { try { app.project.deleteSequence(added[i]); } catch (e) {} }
         fail(added.length ? 'FLUSS_IMPORT_MANY' : 'FLUSS_IMPORT_EMPTY', 'A sequência auxiliar não foi importada (' + added.length + ' novas; retorno=' + answer + ', itens novos=' + extra + ').');
       }
       // Este caminho já está no cache do Premiere: o pré-aquecimento não precisa importá-lo.

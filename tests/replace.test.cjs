@@ -80,6 +80,11 @@ test('planReplace: clipe sem arquivo (camada de ajuste) é recusado antes de exp
   assert.doesNotThrow(() => planReplace(videoRead({ mediaPath: 'E:\\a.mp4', linked: [] }), CURVE, { name: 'x' }));
 });
 
+test('planReplace: sequência aninhada é recusada antes de exportar (a importação duplicaria as aninhadas)', () => {
+  const read = videoRead({ mediaPath: '', mediaName: 'Sequência aninhada 18', mediaIsSequence: true, linked: [] });
+  assert.throws(() => planReplace(read, CURVE, { name: 'x' }), e => e.code === 'FLUSS_REPLACE_NESTED' && /Sequência aninhada 18/.test(e.message));
+});
+
 test('build: a cópia sai sem transições (das outras trilhas, dos vizinhos e do próprio clipe)', () => {
   let xml = helper.load(FIXTURE);
   const v1 = ow.tracks(helper.objects(xml), SEQ, 'video')[0].items;
@@ -521,4 +526,24 @@ test('build: Navy 07/12 (Premiere 27) — índice do clipe errado, acha pelos te
   assert.ok(r);
   assert.throws(() => ow.build(helper.load(FIXTURE), { sequenceId: SEQ, video: { ...CLIP4, clipIndex: 2, endTicks: '1' } }, CURVE, { newId: NEW_ID, name: 'x' }),
     e => e.code === 'FLUSS_EXPORT_CLIP_NOT_FOUND');
+});
+
+test('build: Felix 19/12 (projeto "1") — dado binário compartilhado (BinaryHash) volta à cópia quando o dono sai', () => {
+  // O Premiere grava o conteúdo de cada BinaryHash uma vez só; os outros elementos vêm vazios. Na Sequence 02, o
+  // conteúdo de vários está em clipes que saem da cópia. Sem ele, o Premiere não abre o arquivo (importSequences
+  // responde true sem trazer nada: FLUSS_IMPORT_EMPTY).
+  const RE = /<([\w.]+)((?:\s[^<>]*?)?\sBinaryHash="([^"]+)"[^<>]*?)(\/>|>([\s\S]*?)<\/\1>)/g;
+  const content = x => { const m = new Map(); for (const r of x.matchAll(RE)) if (r[4] !== '/>' && r[5].trim() && !m.has(r[3])) m.set(r[3], r[5]); return m; };
+  const used = x => new Set([...x.matchAll(RE)].map(r => r[3]));
+  const xml = helper.load(FIXTURE);
+  const r = ow.build(xml, { sequenceId: SEQ, video: CLIP4 }, CURVE, { newId: NEW_ID, name: 'Fluss Modelo 1219-120000' });
+  assert.strictEqual(r.binaries, 5);
+  const source = content(xml), copy = content(r.xml);
+  for (const hash of used(r.xml)) {
+    assert.ok(copy.has(hash), `hash ${hash} sem conteúdo na cópia`);
+    assert.strictEqual(copy.get(hash), source.get(hash));
+  }
+  // Uma segunda passada não muda nada.
+  const again = ow.build(xml, { sequenceId: SEQ, video: CLIP4 }, CURVE, { newId: NEW_ID, name: 'Fluss Modelo 1219-120000' });
+  assert.strictEqual(again.xml, r.xml);
 });

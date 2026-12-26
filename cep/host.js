@@ -75,6 +75,8 @@
       }
     }
   }
+  // O que o ajudante viu na área de transferência quando o Copiar não bateu (formatos, tamanho, sem nomes).
+  const copyInfo = (last, first) => (first ? ' copia1=[' + first + ']' : '') + (last && last.info ? ' copia2=[' + last.info + ']' : '');
   const xmlText = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
   // Arquivos de versoes anteriores (um por aplicacao) nao servem mais: limpeza silenciosa.
   try {
@@ -579,7 +581,7 @@
     if (exportedVersion) versions = Object.assign({}, versions, { exported: exportedVersion });
     try { fs.unlinkSync(EXPORT_FILE); } catch (_) {}
     const built = replacer.build(exported, rp.target, bezier, { newId: REPLACE_ID, name, only: rp.only });
-    timing.setMetadata({ chosenProperties: rp.only ? rp.only.length : 'todas', exportedMB: +(exported.length / 1e6).toFixed(1), sourceMB: +(built.xml.length / 1e6).toFixed(2), transitions: built.transitions });
+    timing.setMetadata({ chosenProperties: rp.only ? rp.only.length : 'todas', exportedMB: +(exported.length / 1e6).toFixed(1), sourceMB: +(built.xml.length / 1e6).toFixed(2), transitions: built.transitions, binaries: built.binaries });
     // A cópia leva só o clipe e o que ele usa; passa disso só com efeitos que guardam muitos dados (ex.: Warp
     // Stabilizer já analisado). Importar um arquivo enorme trava o Premiere: melhor recusar.
     if (built.xml.length > REPLACE_MAX_BYTES)
@@ -636,7 +638,7 @@
     const expect = rp.target.video ? xmlText(before.clip) : '';
     let copied = await keys('copy', { expect, waitMs: 500 }, true);
     if (!copied.ok) {
-      const first = copied.reason;
+      const first = copied.reason, firstInfo = copied.info;
       timing.setMetadata({ copyRetry: copied.reason });
       // Foco na timeline: troca de sequência por script (vai à sua e volta à cópia), que leva o foco para a Timeline.
       await keys('focus', { sequence: name });
@@ -644,8 +646,8 @@
       await must('toTarget', { sequenceId: source.sequenceId, items: source.sourceItems, open: true });
       copied = await keys('copy', { expect, waitMs: 3000 }, true);
       if (!copied.ok) throw copied.reason === 'wrong'
-        ? coded('FLUSS_COPY_SOURCE_WRONG', 'O Copiar pegou outra coisa, não o clipe da cópia; nada foi trocado. Clique na timeline e aplique de novo.', 'tentativa1=' + first + ' tentativa2=wrong ms=' + copied.ms)
-        : coded('FLUSS_COPY_SOURCE_NOTHING', 'O Copiar não pegou o clipe da cópia; nada foi trocado. Clique na timeline e aplique de novo.', 'tentativa1=' + first + ' tentativa2=' + copied.reason + ' ms=' + copied.ms);
+        ? coded('FLUSS_COPY_SOURCE_WRONG', 'O Copiar pegou outra coisa, não o clipe da cópia; nada foi trocado. Clique na timeline e aplique de novo.', 'tentativa1=' + first + ' tentativa2=wrong ms=' + copied.ms + copyInfo(copied, firstInfo))
+        : coded('FLUSS_COPY_SOURCE_NOTHING', 'O Copiar não pegou o clipe da cópia; nada foi trocado. Clique na timeline e aplique de novo.', 'tentativa1=' + first + ' tentativa2=' + copied.reason + ' ms=' + copied.ms + copyInfo(copied, firstInfo));
     }
     timing.end({ workerMs: copied.ms });
 
@@ -883,15 +885,15 @@
         const expect = parts.video ? name : '';
         let copied = await keys('copy', { expect, waitMs: 500 }, true);
         if (!copied.ok) {
-          const first = copied.reason;
+          const first = copied.reason, firstInfo = copied.info;
           timing.setMetadata({ copyRetry: copied.reason });
           await keys('focus', { sequence: name });
           await must('toTarget', { sequenceId: target.sequenceId, items: [], open: true });
           await must('toTarget', { sequenceId: imported.sequenceId, items: helperItems, open: true });
           copied = await keys('copy', { expect, waitMs: 3000 }, true);
           if (!copied.ok) throw copied.reason === 'wrong'
-            ? coded('FLUSS_COPY_HELPER_WRONG', 'O Copiar pegou outra coisa, não o clipe-modelo; nada foi colado. Clique na timeline e aplique de novo.', 'tentativa1=' + first + ' tentativa2=wrong ms=' + copied.ms)
-            : coded('FLUSS_COPY_HELPER_NOTHING', 'O Copiar não chegou à timeline do Premiere; nada foi colado. Clique na timeline e aplique de novo.', 'tentativa1=' + first + ' tentativa2=' + copied.reason + ' ms=' + copied.ms);
+            ? coded('FLUSS_COPY_HELPER_WRONG', 'O Copiar pegou outra coisa, não o clipe-modelo; nada foi colado. Clique na timeline e aplique de novo.', 'tentativa1=' + first + ' tentativa2=wrong ms=' + copied.ms + copyInfo(copied, firstInfo))
+            : coded('FLUSS_COPY_HELPER_NOTHING', 'O Copiar não chegou à timeline do Premiere; nada foi colado. Clique na timeline e aplique de novo.', 'tentativa1=' + first + ' tentativa2=' + copied.reason + ' ms=' + copied.ms + copyInfo(copied, firstInfo));
         }
         timing.end({ workerMs: copied.ms });
 

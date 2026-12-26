@@ -136,14 +136,34 @@ function Copy-Clip([string]$expect, [int]$waitMs) {
   Command $MENU_COPY
   if (-not (WaitFor { [FcWin]::GetClipboardSequenceNumber() -ne $seq } $waitMs)) { return 'nochange' }
   if (-not $expect) { Start-Sleep -Milliseconds 60; return 'ok' }
+  # O nome pode vir com aspas e apostrofo escapados (&quot; &apos;), conforme a versao do Premiere.
+  $names = @($expect, $expect.Replace('"', '&quot;').Replace("'", '&apos;'), $expect.Replace('"', '&#34;').Replace("'", '&#39;')) | Select-Object -Unique
   $found = $false
+  $x = ''
   $sw = [Diagnostics.Stopwatch]::StartNew()
   while ($sw.ElapsedMilliseconds -lt 1000) {
     $x = Clip-Text
-    if ($x -and $x.Contains('<Name>' + $expect + '</Name>')) { $found = $true; break }
+    if ($x) { foreach ($n in $names) { if ($x.Contains('<Name>' + $n + '</Name>')) { $found = $true; break } } }
+    if ($found) { break }
     Start-Sleep -Milliseconds 30
   }
-  if ($found) { return 'ok' } else { return 'wrong' }
+  if ($found) { return 'ok' }
+  $script:copyInfo = Clip-Info $x $expect
+  return 'wrong'
+}
+
+# Felix 26/12 (tester no Premiere 25.1, FLUSS_COPY_SOURCE_WRONG): o que veio na area de transferencia quando o nome
+# nao bate, sem nenhum nome de clipe: os formatos, o tamanho do XML, quantos <Name> e onde o nome esperado aparece.
+function Clip-Info([string]$x, [string]$expect) {
+  $formats = ''
+  try { $d = [System.Windows.Forms.Clipboard]::GetDataObject(); if ($d) { $formats = (@($d.GetFormats()) | Select-Object -First 8) -join '+' } } catch { $formats = 'ilegivel' }
+  $tags = if ($x) { ([regex]::Matches($x, '<Name>')).Count } else { 0 }
+  $where = if (-not $x) { 'sem-xml' }
+    elseif ($x.Contains($expect)) { 'fora-de-Name' }
+    elseif ($x.ToLowerInvariant().Contains($expect.ToLowerInvariant())) { 'maiusculas' }
+    else { 'ausente' }
+  $root = if ($x) { ([regex]::Match($x, '<(\w+)')).Groups[1].Value } else { '' }
+  return 'formatos=' + $formats + ' xml=' + $x.Length + ' raiz=' + $root + ' tagsName=' + $tags + ' nome=' + $where + ' nomeChars=' + $expect.Length + ' ascii=' + [bool]($expect -match '^[\x20-\x7e]*$')
 }
 
 # Foco na timeline com a sequencia pedida: Window > Timelines > <nome> (o item do menu tem o nome da sequencia).
@@ -184,7 +204,7 @@ while ($null -ne ($line = [Console]::In.ReadLine())) {
   $req = $null
   try {
     $req = $line | ConvertFrom-Json
-    $copyResult = 'ok'; $menuId = $null; $idleMs = $null
+    $copyResult = 'ok'; $menuId = $null; $idleMs = $null; $script:copyInfo = ''
     switch ($req.action) {
       'idle'  { $idleMs = [FcWin]::IdleMs(); if ($idleMs -lt 0) { throw 'Tempo sem uso indisponível.' } }
       'ping'  { $script:ppro = Get-Process -Name 'Adobe Premiere Pro' -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 } | Select-Object -First 1 }
@@ -211,7 +231,7 @@ while ($null -ne ($line = [Console]::In.ReadLine())) {
       default { Fail 'FLUSS_AGENT_UNKNOWN_ACTION' ('Pedido desconhecido: ' + $req.action) }
     }
     # 'continue' dentro de switch nao volta ao laco no PowerShell: o resultado do Copiar sai aqui.
-    if ($copyResult -ne 'ok') { Reply @{ ok = $false; reason = $copyResult; ms = $sw.ElapsedMilliseconds } }
+    if ($copyResult -ne 'ok') { Reply @{ ok = $false; reason = $copyResult; info = $script:copyInfo; ms = $sw.ElapsedMilliseconds } }
     elseif ($null -ne $menuId) { Reply @{ ok = $true; id = $menuId; ms = $sw.ElapsedMilliseconds } }
     elseif ($null -ne $idleMs) { Reply @{ ok = $true; idleMs = $idleMs; ms = $sw.ElapsedMilliseconds } }
     else { Reply @{ ok = $true; ms = $sw.ElapsedMilliseconds } }

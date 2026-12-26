@@ -190,7 +190,9 @@ function prepare(xml, plan, name) {
   for (const e of edits) out = out.slice(0, e.obj.start) + e.text + out.slice(e.obj.end);
   const renamed = out.split(`<Name>${TEMPLATE_SEQUENCE}</Name>`).join(`<Name>${name}</Name>`);
   if (!renamed.includes(`<Name>${name}</Name>`)) fail('FLUSS_TEMPLATE_SEQUENCE_NAME', 'Não achei o nome da sequência do modelo para renomear.');
-  return { xml: renamed, sequenceId: info.sequenceId, inTicks: info.inTicks, name };
+  const version = projectVersion(renamed);
+  const out2 = version !== null && version < STATIC_IMPLICIT_SINCE ? explicitStatic(renamed) : renamed;
+  return { xml: out2, sequenceId: info.sequenceId, inTicks: info.inTicks, name };
 }
 
 // Aponta a mídia de título `title` (ex.: o silêncio do modelo) para `file`. O projeto-modelo guarda o caminho do PC
@@ -232,6 +234,18 @@ function withProjectVersion(xml, version) {
 }
 // Versão de um .prproj lendo só o começo (projetos de usuário passam de centenas de MB): o cabeçalho vem nos
 // primeiros KB descompactados. null se não der para ler.
+// Felix 26/12 (tester no Premiere 25.1, FLUSS_TEMPLATE_VERSION_REJECTED: no clipe-modelo importado todas as
+// propriedades do Motion vieram animadas). Nos projetos do Premiere 25 (v43) toda propriedade de vídeo parada leva
+// <IsTimeVarying>false</IsTimeVarying>, e a que não leva conta como animada (o mesmo que o áudio faz até hoje). O modelo
+// foi gravado no 26 (v45), que só escreve IsTimeVarying quando é true. Com o número de versão rebaixado, cada
+// propriedade de vídeo sem a marca e sem keyframes ganha o false explícito, que o 26 também aceita.
+const STATIC_IMPLICIT_SINCE = 45;
+function explicitStatic(xml) {
+  return xml.replace(/<(VideoComponentParam|PointComponentParam)\b[^>]*[^/]>[\s\S]*?<\/\1>/g, block => {
+    if (/<IsTimeVarying>/.test(block) || /<Keyframes>/.test(block)) return block;
+    return block.replace(/(\n(\t*))<StartKeyframe>/, '$1<IsTimeVarying>false</IsTimeVarying>$1<StartKeyframe>');
+  });
+}
 function fileProjectVersion(file, maxBytes = 256 * 1024) {
   let fd;
   try {
@@ -247,4 +261,4 @@ function fileProjectVersion(file, maxBytes = 256 * 1024) {
   }
 }
 
-module.exports = { load, save, inspect, prepare, objects, refs, field, relinkMedia, projectVersion, withProjectVersion, fileProjectVersion, TEMPLATE_SEQUENCE };
+module.exports = { load, save, inspect, prepare, objects, refs, field, relinkMedia, projectVersion, withProjectVersion, explicitStatic, fileProjectVersion, TEMPLATE_SEQUENCE };

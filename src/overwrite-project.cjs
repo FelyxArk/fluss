@@ -199,7 +199,31 @@ function build(xml, target, bezier, { newId, name, requireCurves = true, compact
   out = slimLinks(out, newId);
   out = slimBins(out, newId);
   const pruned = prune(out);
-  return { xml: pruned.xml, sequenceId: newId, name, curved, removed: pruned.removed, transitions };
+  const binary = restoreBinaryData(pruned.xml, xml);
+  return { xml: binary.xml, sequenceId: newId, name, curved, removed: pruned.removed, transitions, binaries: binary.restored };
+}
+
+// Dados binários iguais (por exemplo o PremiereFilterPrivateData do Motion) ficam no arquivo uma vez só: o primeiro
+// elemento com aquele BinaryHash leva o conteúdo e os outros vêm vazios, apontando para ele. Se o objeto com o
+// conteúdo sai da cópia, os que ficam apontam para nada e o Premiere não abre o arquivo: o importSequences responde
+// true sem trazer a sequência (FLUSS_IMPORT_EMPTY; Felix 19/12, projeto "1": sequência aninhada e preset KP). Então
+// o primeiro elemento órfão de cada hash recebe de volta o conteúdo que estava no projeto exportado.
+const BINARY = /<([\w.]+)((?:\s[^<>]*?)?\sBinaryHash="([^"]+)"[^<>]*?)(\/>|>([\s\S]*?)<\/\1>)/g;
+function restoreBinaryData(out, source) {
+  const filled = new Set(), empty = new Set();
+  for (const m of out.matchAll(BINARY)) (m[4] !== '/>' && m[5].trim() ? filled : empty).add(m[3]);
+  const missing = new Set([...empty].filter(h => !filled.has(h)));
+  if (!missing.size) return { xml: out, restored: 0 };
+  const data = new Map();
+  for (const m of source.matchAll(BINARY)) if (missing.has(m[3]) && !data.has(m[3]) && m[4] !== '/>' && m[5].trim()) data.set(m[3], m[5]);
+  let restored = 0;
+  const xml = out.replace(BINARY, (all, tag, attrs, hash, end) => {
+    if (end !== '/>' || !data.has(hash) || !missing.has(hash)) return all;
+    missing.delete(hash);
+    restored++;
+    return `<${tag}${attrs}>${data.get(hash)}</${tag}>`;
+  });
+  return { xml, restored };
 }
 
 // Referências de um objeto a outros objetos de primeiro nível. Blocos internos com ObjectID próprio (como a lista de

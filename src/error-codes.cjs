@@ -130,6 +130,7 @@ const CODES = {
   FLUSS_REPLACE_TOO_BIG: 'A cópia do clipe passa de 40 MB (efeitos com muitos dados); importar travaria o Premiere.',
   FLUSS_SOURCE_CLIP_MISSING: 'A cópia importada não ficou com o clipe sozinho na trilha original.',
   FLUSS_REPLACE_SYNTHETIC: 'Clipe sem arquivo (camada de ajuste, cor sólida) com efeito nativo animado: a cópia importada viria com outro tamanho.',
+  FLUSS_REPLACE_NESTED: 'Sequência aninhada no Substituir: a importação traria cópias das aninhadas e a colagem ligaria o clipe a elas.',
   FLUSS_SOURCE_MISMATCH: 'A cópia importada não ficou igual ao clipe original; nada foi trocado.',
   FLUSS_COPY_SOURCE_NOTHING: 'Edit › Copy não copiou nada da cópia nas duas tentativas (a timeline não estava em foco).',
   FLUSS_COPY_SOURCE_WRONG: 'Edit › Copy copiou outra coisa, não o clipe da cópia.',

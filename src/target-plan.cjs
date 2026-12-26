@@ -218,6 +218,11 @@ function planReplace(read, bezier, { name, only } = {}) {
   // liga o clipe a ela: âncora e posição mudam. Recusa antes de exportar ou importar qualquer coisa.
   if (!audioOnly && read.mediaId && read.mediaPath === '' && typeof read.mediaName === 'string' && !read.mediaIsSequence)
     fail('FLUSS_REPLACE_SYNTHETIC', `"${read.mediaName || read.clip}" não tem arquivo (camada de ajuste ou cor sólida). Nele o Fluss só aplica curva em Motion e Opacity; para efeitos como o Transform, use um clipe com arquivo.`);
+  // Felix 19/12 (projeto "1", "Sequência aninhada 18"): a importação da cópia traz a auxiliar e também cópias das
+  // sequências aninhadas, e a colagem ligaria o clipe a essas cópias, não à aninhada do projeto. Recusa antes de
+  // exportar. Com todas as propriedades animadas do Motion e da Opacity, o Colar atributos funciona (provado no 26.5.3).
+  if (!audioOnly && read.mediaIsSequence)
+    fail('FLUSS_REPLACE_NESTED', `"${read.mediaName || read.clip}" é uma sequência aninhada. Nela, o Fluss aplica a curva só em todas as propriedades animadas do Motion e da Opacity juntas: selecione todas no Effect Controls. Uma só, ou efeitos como o Transform, ainda não funciona.`);
   const linked = audioOnly ? [] : (read.linked || []).filter(l => l.kind === 'audio');
   if (linked.length > 1) fail('FLUSS_MANY_LINKED_AUDIO', 'O clipe tem mais de um clipe de áudio vinculado. Por enquanto o Substituir aceita só um.');
   if (linked.length && !(linked[0].trackIndex >= 0)) fail('FLUSS_LINKED_TRACK_NOT_FOUND', 'Não achei a trilha do áudio vinculado.');
